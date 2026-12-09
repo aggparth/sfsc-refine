@@ -43,26 +43,37 @@ machine, and how the student wants you to work. Details are in README.md and doc
 
 ## 3. What the student wants on this machine
 
-A fresh machine: nothing installed. The student will bring the Chlamydomonas data. If the machine runs Windows, do
-everything inside Ubuntu under WSL2 (the package, RELION 5 and its scripts are Linux programs; the GPU works there through
-the Windows NVIDIA driver, and no Linux NVIDIA driver may be installed inside WSL). In order:
+The machine: an NVIDIA GB300 (Grace CPU, **aarch64**, Blackwell Ultra GPU), Ubuntu 24.04, nothing installed for this project.
+The student's plan (10 Dec): bring only the **bin-2 Chlamydomonas particles** and run **ours as the External job on the GPU**.
+The RELION preprocessing is not rerun here. Each step below needs the student's OK before it starts.
 
-1. **Install** (docs/install.md): conda env from environment.yml, `pip install -e ".[gpu,test]"`, then
-   `CUDA_VISIBLE_DEVICES="" python -m pytest -q tests/cpu` (about 20 s) and `python -m pytest -q tests/gpu` (needs the GPU).
-2. **External programs** (docs/install.md section 2 has the versions used): RELION 5 with CUDA (used: 5.0.0 commit
-   adfec8 on the GPU machine, 5.0.1 commit d476e6 on the CPU machine) and its Python environment for the tomography
-   programs; Open MPI; IMOD (used: 4.11.25) for tilt-series alignment; pytom-match-pick 0.14.1 for template matching;
-   EMAN2 2.99.70 only for the EMAN2 baseline. Then `cp config/paths.example.ini config/paths.local.ini` and fill it in;
-   `python -m sfsc_refine.config` shows every setting. On a single machine leave `relion_host` empty (RELION runs locally).
-3. **Data.** Two choices for Chlamydomonas, depending on what is to be reproduced:
-   - the raw tilt series (EMPIAR-11830, six tilt series, about 33 GB): reruns the whole RELION pipeline
-     (`sfsc-chlamy-prepare`, `sfsc-chlamy-pipeline`, `sfsc-chlamy-template-match`, `sfsc-chlamy-relion-steps`);
-   - the bin-2 RELION project (particles about 39 GB): runs the External job directly.
-   Check each copied set against its manifest (`sfsc-data-checks`).
-4. **Checks before long runs**: a short External-job run (`--cap 3 --max_passes 1`) to measure time and memory, then the
-   full run. Ask the student before starting either.
-
-Ask the student which data were brought and what should run first; do not assume.
+1. **Access and identity.** The repository is private; this machine reaches it with its own deploy key, used through the
+   repository's `core.sshCommand`. Set the repository-local `user.name` and `user.email` to the student's (ask), never the
+   machine account's.
+2. **Install** (docs/install.md): `conda env create -f environment.yml` (conda-forge builds for linux-aarch64; if a pinned
+   package is missing on aarch64, report it rather than silently changing versions), `pip install -e ".[gpu,test]"`, then
+   `CUDA_VISIBLE_DEVICES="" python -m pytest -q tests/cpu` and `python -m pytest -q tests/gpu`. The GPU tests are the first
+   check that CuPy works on this GPU: CuPy publishes aarch64 builds, but no source found states support for Blackwell Ultra.
+   If they fail, show the error and propose the fix (likely a newer CuPy) before changing anything.
+3. **RELION 5.** The External job calls only `relion_reconstruct`, `relion_mask_create` and `relion_postprocess` (K between
+   the halves). A CPU-only build without the GUI is enough. Build the version the old machine used, **5.0.0 commit adfec8**,
+   so that the first numbers compare directly (RELION's installation page: CMake older than 3.27 for RELION 5.0.x). No
+   tested RELION build on Grace was found; report problems rather than guess.
+4. **Data.** The student copies, keeping RELION's relative paths under one project folder:
+   - `Extract/job010/` (39 GB): `particles.star`, `optimisation_set.star`, and `Subtomograms/tomo*/<n>_data.mrc` and
+     `<n>_weights.mrc` for 3431 particles from tomograms tomo24, 34, 35, 37 and 50 (3D pseudo-subtomograms, box 144,
+     3.82 Å per voxel);
+   - `Tomograms/job011/tomograms.star` (8 KB; named by the optimisation set).
+   Check that every `_rlnImageName` in particles.star exists with its weights file.
+5. **Timing run**, from the project folder:
+   `sfsc-relion-external --o External/job001_timing/ --in_parts Extract/job010/particles.star --in_3dref none --sbatch 10 --gbatch 8 --cap 3 --max_passes 1`.
+   Measure time per accepted step, GPU memory and system memory. First reproducibility check: the starting K (K0) should be
+   37 and RELION's post-processing of the two halves at the start poses 14.87 Å, as on the old machine (same particles,
+   poses and RELION version; the last digits of the FSC curve may differ between machines).
+6. **Full run**: the same command without `--cap` and `--max_passes` (defaults: 3000 accepted steps per pass, 3 passes,
+   starting K and Dynamic K between halves, the halves taking turns on the GPU). On the old machine (RTX 3090, 24 GB,
+   sbatch 10, gbatch 8) pass 1 took about 18 min per accepted step (191 steps in 57.7 h). This GPU has far more memory, so
+   larger `--sbatch`/`--gbatch` may be faster; choose them from the timing run, and keep `--ram_margin` for system memory.
 
 ## 4. How the student wants you to work
 
