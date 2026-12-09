@@ -49,6 +49,9 @@ The RELION preprocessing is not rerun here. Each step below needs the student's 
 
 **This is not the student's machine** (a shared account; the student: "I am not the owner ... whatever has to be done must be
 inside my folder; I cannot do system-level stuff"). Ask for the path of the student's folder; everything goes under it:
+- **Always ask before deleting or changing anything** that already exists (data, results, logs, the repository's files,
+  installed software, settings), and wait for the answer (the student, 10 Dec: "always ask before deleting or changing
+  anything"). New files inside the folder for a step the student has agreed to are fine.
 - No sudo, no apt, no system-wide installs, no services, nothing in /etc or /usr.
 - Nothing in the account's home folder: no edits to its dotfiles (.bashrc, .profile, .gitconfig, .condarc), no keys or
   known_hosts in its ~/.ssh, no packages in its ~/.local, no environments or package caches in its conda installation.
@@ -100,7 +103,7 @@ These come from months of working together; follow them.
   short numbered to-do list (what you will do, what the student must do), one line each, no long recaps. Name things
   descriptively (no bare letter codes for arms, steps or proposals).
 - **Plan first.** For any new task, first list what you will do and wait for the student's OK. Read-only checks are fine
-  before that. Before scheduling runs, list exactly what will run, with ETAs from measured times of the same kind of job
+  before that. Never delete or change existing files, data or software without asking first. Before scheduling runs, list exactly what will run, with ETAs from measured times of the same kind of job
   (state the basis), and wait for the OK. One task at a time.
 - **Claims.** Label claims (a) established, with a citation, (b) reasoning from first principles, (c) speculation. Verify
   every reference before using it; never invent references, numbers or results. Report negative and withdrawn results in
