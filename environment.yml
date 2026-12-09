@@ -1,0 +1,18 @@
+# Conda environment for SFSC refine (Linux, NVIDIA GPU with a CUDA 12 driver).
+#   conda env create -f environment.yml && conda activate sfsc-refine && pip install -e ".[test]"
+# RELION 5, EMAN2 and pytom-match-pick are separate installations (docs/install.md).
+name: sfsc-refine
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - numpy=1.26
+  - scipy>=1.11
+  - mrcfile>=1.5
+  - matplotlib-base>=3.8   # plotting without a GUI toolkit (the code uses the Agg backend)
+  - pyyaml>=5.4
+  - cupy>=13          # the GPU objective; needs an NVIDIA driver that supports CUDA 12
+  - cuda-version=12
+  - pytest>=7
+  - tomli
+  - pip

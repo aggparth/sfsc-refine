@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+# data and outputs live outside the repo (see docs/data.md and config/); anchored at the root so that tests/data (the
+# golden values) is not ignored
+/data/
+/DATA/
+/results/
+/logs/
+*.mrc
+*.mrcs
+*.hdf
+config/paths.local.ini

@@ -1,0 +1,1173 @@
+{
+"meta": {
+"cases": [
+"data_preparation",
+"eman2_poses",
+"fsc_masks_and_angles",
+"registration_and_averages",
+"relion5_star_io",
+"relion_pose_conversions",
+"rotations",
+"shifts",
+"star_block_io_and_k_from_fsc"
+],
+"clean": true,
+"commit": "296005e2059823895b20f4a5789dcc77b4ff4087",
+"machine": "x86_64",
+"made": "2026-12-09 16:38:37",
+"numpy": "1.26.1",
+"python": "3.10.12",
+"scipy": "1.15.3",
+"source": "research repository (the code this package was moved from)"
+},
+"scalars": {
+"fsc_masks_and_angles/angles#len": 5,
+"fsc_masks_and_angles/angles/0": [
+"float",
+178.71970859247193
+],
+"fsc_masks_and_angles/angles/1": [
+"float",
+146.5995170113963
+],
+"fsc_masks_and_angles/angles/2": [
+"float",
+56.71511438025294
+],
+"fsc_masks_and_angles/angles/3": [
+"float",
+155.42412277208862
+],
+"fsc_masks_and_angles/angles/4": [
+"float",
+108.17402186029472
+],
+"fsc_masks_and_angles/fsc#len": 3,
+"fsc_masks_and_angles/fsc/1": [
+"int",
+8
+],
+"fsc_masks_and_angles/fsc/2": [
+"int",
+8
+],
+"registration_and_averages/kpair": [
+"int",
+5
+],
+"registration_and_averages/reg/H#len": 3,
+"registration_and_averages/reg/H/0#len": 3,
+"registration_and_averages/reg/H/0/0": [
+"float",
+0.10802028337784408
+],
+"registration_and_averages/reg/H/0/1": [
+"float",
+0.9486456170306157
+],
+"registration_and_averages/reg/H/0/2": [
+"float",
+-0.29732660773562186
+],
+"registration_and_averages/reg/H/1#len": 3,
+"registration_and_averages/reg/H/1/0": [
+"float",
+-0.985542334110754
+],
+"registration_and_averages/reg/H/1/1": [
+"float",
+0.06291570716791926
+],
+"registration_and_averages/reg/H/1/2": [
+"float",
+-0.15731472107557848
+],
+"registration_and_averages/reg/H/2#len": 3,
+"registration_and_averages/reg/H/2/0": [
+"float",
+-0.13052940685721617
+],
+"registration_and_averages/reg/H/2/1": [
+"float",
+0.31002113973108797
+],
+"registration_and_averages/reg/H/2/2": [
+"float",
+0.9417265881694857
+],
+"registration_and_averages/reg/H_deg": [
+"float",
+86.77074547457863
+],
+"registration_and_averages/reg/corr": [
+"float",
+0.7454736966065866
+],
+"registration_and_averages/reg/s#len": 3,
+"registration_and_averages/reg/s/0": [
+"float",
+0.004709220025913368
+],
+"registration_and_averages/reg/s/1": [
+"float",
+-0.002027650355233568
+],
+"registration_and_averages/reg/s/2": [
+"float",
+-0.010940226885198022
+],
+"relion5_star_io/blocks#len": 3,
+"relion5_star_io/blocks/0/items#len": 1,
+"relion5_star_io/blocks/0/items/0#len": 2,
+"relion5_star_io/blocks/0/items/0/0": [
+"str",
+"rlnTomoSubTomosAre2DStacks"
+],
+"relion5_star_io/blocks/0/items/0/1": [
+"str",
+"0"
+],
+"relion5_star_io/blocks/0/kind": [
+"str",
+"kv"
+],
+"relion5_star_io/blocks/0/name": [
+"str",
+"general"
+],
+"relion5_star_io/blocks/1/cols#len": 11,
+"relion5_star_io/blocks/1/cols/0": [
+"str",
+"rlnOpticsGroup"
+],
+"relion5_star_io/blocks/1/cols/1": [
+"str",
+"rlnOpticsGroupName"
+],
+"relion5_star_io/blocks/1/cols/10": [
+"str",
+"rlnAmplitudeContrast"
+],
+"relion5_star_io/blocks/1/cols/2": [
+"str",
+"rlnSphericalAberration"
+],
+"relion5_star_io/blocks/1/cols/3": [
+"str",
+"rlnVoltage"
+],
+"relion5_star_io/blocks/1/cols/4": [
+"str",
+"rlnTomoTiltSeriesPixelSize"
+],
+"relion5_star_io/blocks/1/cols/5": [
+"str",
+"rlnCtfDataAreCtfPremultiplied"
+],
+"relion5_star_io/blocks/1/cols/6": [
+"str",
+"rlnImageDimensionality"
+],
+"relion5_star_io/blocks/1/cols/7": [
+"str",
+"rlnTomoSubtomogramBinning"
+],
+"relion5_star_io/blocks/1/cols/8": [
+"str",
+"rlnImagePixelSize"
+],
+"relion5_star_io/blocks/1/cols/9": [
+"str",
+"rlnImageSize"
+],
+"relion5_star_io/blocks/1/kind": [
+"str",
+"table"
+],
+"relion5_star_io/blocks/1/name": [
+"str",
+"optics"
+],
+"relion5_star_io/blocks/1/rows#len": 1,
+"relion5_star_io/blocks/1/rows/0#len": 11,
+"relion5_star_io/blocks/1/rows/0/0": [
+"str",
+"1"
+],
+"relion5_star_io/blocks/1/rows/0/1": [
+"str",
+"optics1"
+],
+"relion5_star_io/blocks/1/rows/0/10": [
+"str",
+"0.070000"
+],
+"relion5_star_io/blocks/1/rows/0/2": [
+"str",
+"2.700000"
+],
+"relion5_star_io/blocks/1/rows/0/3": [
+"str",
+"300.000000"
+],
+"relion5_star_io/blocks/1/rows/0/4": [
+"str",
+"1.910000"
+],
+"relion5_star_io/blocks/1/rows/0/5": [
+"str",
+"1"
+],
+"relion5_star_io/blocks/1/rows/0/6": [
+"str",
+"3"
+],
+"relion5_star_io/blocks/1/rows/0/7": [
+"str",
+"4.000000"
+],
+"relion5_star_io/blocks/1/rows/0/8": [
+"str",
+"7.640000"
+],
+"relion5_star_io/blocks/1/rows/0/9": [
+"str",
+"48"
+],
+"relion5_star_io/blocks/2/cols#len": 18,
+"relion5_star_io/blocks/2/cols/0": [
+"str",
+"rlnTomoName"
+],
+"relion5_star_io/blocks/2/cols/1": [
+"str",
+"rlnTomoParticleName"
+],
+"relion5_star_io/blocks/2/cols/10": [
+"str",
+"rlnAngleTilt"
+],
+"relion5_star_io/blocks/2/cols/11": [
+"str",
+"rlnAnglePsi"
+],
+"relion5_star_io/blocks/2/cols/12": [
+"str",
+"rlnOriginXAngst"
+],
+"relion5_star_io/blocks/2/cols/13": [
+"str",
+"rlnOriginYAngst"
+],
+"relion5_star_io/blocks/2/cols/14": [
+"str",
+"rlnOriginZAngst"
+],
+"relion5_star_io/blocks/2/cols/15": [
+"str",
+"rlnRandomSubset"
+],
+"relion5_star_io/blocks/2/cols/16": [
+"str",
+"rlnImageName"
+],
+"relion5_star_io/blocks/2/cols/17": [
+"str",
+"rlnCtfImage"
+],
+"relion5_star_io/blocks/2/cols/2": [
+"str",
+"rlnOpticsGroup"
+],
+"relion5_star_io/blocks/2/cols/3": [
+"str",
+"rlnCenteredCoordinateXAngst"
+],
+"relion5_star_io/blocks/2/cols/4": [
+"str",
+"rlnCenteredCoordinateYAngst"
+],
+"relion5_star_io/blocks/2/cols/5": [
+"str",
+"rlnCenteredCoordinateZAngst"
+],
+"relion5_star_io/blocks/2/cols/6": [
+"str",
+"rlnTomoSubtomogramRot"
+],
+"relion5_star_io/blocks/2/cols/7": [
+"str",
+"rlnTomoSubtomogramTilt"
+],
+"relion5_star_io/blocks/2/cols/8": [
+"str",
+"rlnTomoSubtomogramPsi"
+],
+"relion5_star_io/blocks/2/cols/9": [
+"str",
+"rlnAngleRot"
+],
+"relion5_star_io/blocks/2/kind": [
+"str",
+"table"
+],
+"relion5_star_io/blocks/2/name": [
+"str",
+"particles"
+],
+"relion5_star_io/blocks/2/rows#len": 9,
+"relion5_star_io/blocks/2/rows/0#len": 18,
+"relion5_star_io/blocks/2/rows/0/0": [
+"str",
+"tomo24"
+],
+"relion5_star_io/blocks/2/rows/0/1": [
+"str",
+"tomo24/1"
+],
+"relion5_star_io/blocks/2/rows/0/10": [
+"str",
+"23.359311"
+],
+"relion5_star_io/blocks/2/rows/0/11": [
+"str",
+"161.398243"
+],
+"relion5_star_io/blocks/2/rows/0/12": [
+"str",
+"1.218836"
+],
+"relion5_star_io/blocks/2/rows/0/13": [
+"str",
+"-1.310069"
+],
+"relion5_star_io/blocks/2/rows/0/14": [
+"str",
+"0.113900"
+],
+"relion5_star_io/blocks/2/rows/0/15": [
+"str",
+"1"
+],
+"relion5_star_io/blocks/2/rows/0/16": [
+"str",
+"Extract/job010/Subtomograms/tomo24/1_data.mrc"
+],
+"relion5_star_io/blocks/2/rows/0/17": [
+"str",
+"Extract/job010/Subtomograms/tomo24/1_weights.mrc"
+],
+"relion5_star_io/blocks/2/rows/0/2": [
+"str",
+"1"
+],
+"relion5_star_io/blocks/2/rows/0/3": [
+"str",
+"-668.574"
+],
+"relion5_star_io/blocks/2/rows/0/4": [
+"str",
+"-1.300"
+],
+"relion5_star_io/blocks/2/rows/0/5": [
+"str",
+"60.899"
+],
+"relion5_star_io/blocks/2/rows/0/6": [
+"str",
+"-169.671957"
+],
+"relion5_star_io/blocks/2/rows/0/7": [
+"str",
+"26.626695"
+],
+"relion5_star_io/blocks/2/rows/0/8": [
+"str",
+"154.155968"
+],
+"relion5_star_io/blocks/2/rows/0/9": [
+"str",
+"-154.648593"
+],
+"relion5_star_io/blocks/2/rows/1#len": 18,
+"relion5_star_io/blocks/2/rows/1/0": [
+"str",
+"tomo25"
+],
+"relion5_star_io/blocks/2/rows/1/1": [
+"str",
+"tomo25/2"
+],
+"relion5_star_io/blocks/2/rows/1/10": [
+"str",
+"98.833548"
+],
+"relion5_star_io/blocks/2/rows/1/11": [
+"str",
+"173.128910"
+],
+"relion5_star_io/blocks/2/rows/1/12": [
+"str",
+"-2.954905"
+],
+"relion5_star_io/blocks/2/rows/1/13": [
+"str",
+"0.537304"
+],
+"relion5_star_io/blocks/2/rows/1/14": [
+"str",
+"-0.163753"
+],
+"relion5_star_io/blocks/2/rows/1/15": [
+"str",
+"2"
+],
+"relion5_star_io/blocks/2/rows/1/16": [
+"str",
+"Extract/job010/Subtomograms/tomo25/2_data.mrc"
+],
+"relion5_star_io/blocks/2/rows/1/17": [
+"str",
+"Extract/job010/Subtomograms/tomo25/2_weights.mrc"
+],
+"relion5_star_io/blocks/2/rows/1/2": [
+"str",
+"1"
+],
+"relion5_star_io/blocks/2/rows/1/3": [
+"str",
+"293.117"
+],
+"relion5_star_io/blocks/2/rows/1/4": [
+"str",
+"-404.444"
+],
+"relion5_star_io/blocks/2/rows/1/5": [
+"str",
+"-217.219"
+],
+"relion5_star_io/blocks/2/rows/1/6": [
+"str",
+"103.694254"
+],
+"relion5_star_io/blocks/2/rows/1/7": [
+"str",
+"120.664905"
+],
+"relion5_star_io/blocks/2/rows/1/8": [
+"str",
+"4.457633"
+],
+"relion5_star_io/blocks/2/rows/1/9": [
+"str",
+"114.025117"
+],
+"relion5_star_io/blocks/2/rows/2#len": 18,
+"relion5_star_io/blocks/2/rows/2/0": [
+"str",
+"tomo26"
+],
+"relion5_star_io/blocks/2/rows/2/1": [
+"str",
+"tomo26/3"
+],
+"relion5_star_io/blocks/2/rows/2/10": [
+"str",
+"49.886081"
+],
+"relion5_star_io/blocks/2/rows/2/11": [
+"str",
+"-150.077881"
+],
+"relion5_star_io/blocks/2/rows/2/12": [
+"str",
+"3.959443"
+],
+"relion5_star_io/blocks/2/rows/2/13": [
+"str",
+"-0.700513"
+],
+"relion5_star_io/blocks/2/rows/2/14": [
+"str",
+"-3.523087"
+],
+"relion5_star_io/blocks/2/rows/2/15": [
+"str",
+"1"
+],
+"relion5_star_io/blocks/2/rows/2/16": [
+"str",
+"Extract/job010/Subtomograms/tomo26/3_data.mrc"
+],
+"relion5_star_io/blocks/2/rows/2/17": [
+"str",
+"Extract/job010/Subtomograms/tomo26/3_weights.mrc"
+],
+"relion5_star_io/blocks/2/rows/2/2": [
+"str",
+"1"
+],
+"relion5_star_io/blocks/2/rows/2/3": [
+"str",
+"-264.105"
+],
+"relion5_star_io/blocks/2/rows/2/4": [
+"str",
+"164.872"
+],
+"relion5_star_io/blocks/2/rows/2/5": [
+"str",
+"-158.819"
+],
+"relion5_star_io/blocks/2/rows/2/6": [
+"str",
+"108.792966"
+],
+"relion5_star_io/blocks/2/rows/2/7": [
+"str",
+"156.120039"
+],
+"relion5_star_io/blocks/2/rows/2/8": [
+"str",
+"-133.646518"
+],
+"relion5_star_io/blocks/2/rows/2/9": [
+"str",
+"-11.853646"
+],
+"relion5_star_io/blocks/2/rows/3#len": 18,
+"relion5_star_io/blocks/2/rows/3/0": [
+"str",
+"tomo24"
+],
+"relion5_star_io/blocks/2/rows/3/1": [
+"str",
+"tomo24/4"
+],
+"relion5_star_io/blocks/2/rows/3/10": [
+"str",
+"84.403469"
+],
+"relion5_star_io/blocks/2/rows/3/11": [
+"str",
+"146.208362"
+],
+"relion5_star_io/blocks/2/rows/3/12": [
+"str",
+"1.973611"
+],
+"relion5_star_io/blocks/2/rows/3/13": [
+"str",
+"-1.606793"
+],
+"relion5_star_io/blocks/2/rows/3/14": [
+"str",
+"-4.831228"
+],
+"relion5_star_io/blocks/2/rows/3/15": [
+"str",
+"2"
+],
+"relion5_star_io/blocks/2/rows/3/16": [
+"str",
+"Extract/job010/Subtomograms/tomo24/4_data.mrc"
+],
+"relion5_star_io/blocks/2/rows/3/17": [
+"str",
+"Extract/job010/Subtomograms/tomo24/4_weights.mrc"
+],
+"relion5_star_io/blocks/2/rows/3/2": [
+"str",
+"1"
+],
+"relion5_star_io/blocks/2/rows/3/3": [
+"str",
+"312.052"
+],
+"relion5_star_io/blocks/2/rows/3/4": [
+"str",
+"-536.011"
+],
+"relion5_star_io/blocks/2/rows/3/5": [
+"str",
+"240.859"
+],
+"relion5_star_io/blocks/2/rows/3/6": [
+"str",
+"-101.826627"
+],
+"relion5_star_io/blocks/2/rows/3/7": [
+"str",
+"5.953444"
+],
+"relion5_star_io/blocks/2/rows/3/8": [
+"str",
+"-107.723177"
+],
+"relion5_star_io/blocks/2/rows/3/9": [
+"str",
+"-55.530765"
+],
+"relion5_star_io/blocks/2/rows/4#len": 18,
+"relion5_star_io/blocks/2/rows/4/0": [
+"str",
+"tomo25"
+],
+"relion5_star_io/blocks/2/rows/4/1": [
+"str",
+"tomo25/5"
+],
+"relion5_star_io/blocks/2/rows/4/10": [
+"str",
+"105.818749"
+],
+"relion5_star_io/blocks/2/rows/4/11": [
+"str",
+"-68.864492"
+],
+"relion5_star_io/blocks/2/rows/4/12": [
+"str",
+"-1.826234"
+],
+"relion5_star_io/blocks/2/rows/4/13": [
+"str",
+"-4.107627"
+],
+"relion5_star_io/blocks/2/rows/4/14": [
+"str",
+"-3.273304"
+],
+"relion5_star_io/blocks/2/rows/4/15": [
+"str",
+"1"
+],
+"relion5_star_io/blocks/2/rows/4/16": [
+"str",
+"Extract/job010/Subtomograms/tomo25/5_data.mrc"
+],
+"relion5_star_io/blocks/2/rows/4/17": [
+"str",
+"Extract/job010/Subtomograms/tomo25/5_weights.mrc"
+],
+"relion5_star_io/blocks/2/rows/4/2": [
+"str",
+"1"
+],
+"relion5_star_io/blocks/2/rows/4/3": [
+"str",
+"-612.317"
+],
+"relion5_star_io/blocks/2/rows/4/4": [
+"str",
+"893.585"
+],
+"relion5_star_io/blocks/2/rows/4/5": [
+"str",
+"-24.170"
+],
+"relion5_star_io/blocks/2/rows/4/6": [
+"str",
+"68.774370"
+],
+"relion5_star_io/blocks/2/rows/4/7": [
+"str",
+"9.840251"
+],
+"relion5_star_io/blocks/2/rows/4/8": [
+"str",
+"-167.741900"
+],
+"relion5_star_io/blocks/2/rows/4/9": [
+"str",
+"124.520438"
+],
+"relion5_star_io/blocks/2/rows/5#len": 18,
+"relion5_star_io/blocks/2/rows/5/0": [
+"str",
+"tomo26"
+],
+"relion5_star_io/blocks/2/rows/5/1": [
+"str",
+"tomo26/6"
+],
+"relion5_star_io/blocks/2/rows/5/10": [
+"str",
+"107.710579"
+],
+"relion5_star_io/blocks/2/rows/5/11": [
+"str",
+"142.472791"
+],
+"relion5_star_io/blocks/2/rows/5/12": [
+"str",
+"-4.730566"
+],
+"relion5_star_io/blocks/2/rows/5/13": [
+"str",
+"3.051360"
+],
+"relion5_star_io/blocks/2/rows/5/14": [
+"str",
+"-3.098300"
+],
+"relion5_star_io/blocks/2/rows/5/15": [
+"str",
+"2"
+],
+"relion5_star_io/blocks/2/rows/5/16": [
+"str",
+"Extract/job010/Subtomograms/tomo26/6_data.mrc"
+],
+"relion5_star_io/blocks/2/rows/5/17": [
+"str",
+"Extract/job010/Subtomograms/tomo26/6_weights.mrc"
+],
+"relion5_star_io/blocks/2/rows/5/2": [
+"str",
+"1"
+],
+"relion5_star_io/blocks/2/rows/5/3": [
+"str",
+"-855.745"
+],
+"relion5_star_io/blocks/2/rows/5/4": [
+"str",
+"610.425"
+],
+"relion5_star_io/blocks/2/rows/5/5": [
+"str",
+"-20.218"
+],
+"relion5_star_io/blocks/2/rows/5/6": [
+"str",
+"-134.206950"
+],
+"relion5_star_io/blocks/2/rows/5/7": [
+"str",
+"133.064437"
+],
+"relion5_star_io/blocks/2/rows/5/8": [
+"str",
+"-109.564981"
+],
+"relion5_star_io/blocks/2/rows/5/9": [
+"str",
+"-157.708715"
+],
+"relion5_star_io/blocks/2/rows/6#len": 18,
+"relion5_star_io/blocks/2/rows/6/0": [
+"str",
+"tomo24"
+],
+"relion5_star_io/blocks/2/rows/6/1": [
+"str",
+"tomo24/7"
+],
+"relion5_star_io/blocks/2/rows/6/10": [
+"str",
+"56.732894"
+],
+"relion5_star_io/blocks/2/rows/6/11": [
+"str",
+"-87.069293"
+],
+"relion5_star_io/blocks/2/rows/6/12": [
+"str",
+"4.783011"
+],
+"relion5_star_io/blocks/2/rows/6/13": [
+"str",
+"4.410060"
+],
+"relion5_star_io/blocks/2/rows/6/14": [
+"str",
+"-1.593138"
+],
+"relion5_star_io/blocks/2/rows/6/15": [
+"str",
+"1"
+],
+"relion5_star_io/blocks/2/rows/6/16": [
+"str",
+"Extract/job010/Subtomograms/tomo24/7_data.mrc"
+],
+"relion5_star_io/blocks/2/rows/6/17": [
+"str",
+"Extract/job010/Subtomograms/tomo24/7_weights.mrc"
+],
+"relion5_star_io/blocks/2/rows/6/2": [
+"str",
+"1"
+],
+"relion5_star_io/blocks/2/rows/6/3": [
+"str",
+"-732.777"
+],
+"relion5_star_io/blocks/2/rows/6/4": [
+"str",
+"-867.668"
+],
+"relion5_star_io/blocks/2/rows/6/5": [
+"str",
+"-124.215"
+],
+"relion5_star_io/blocks/2/rows/6/6": [
+"str",
+"81.760228"
+],
+"relion5_star_io/blocks/2/rows/6/7": [
+"str",
+"88.772211"
+],
+"relion5_star_io/blocks/2/rows/6/8": [
+"str",
+"127.051198"
+],
+"relion5_star_io/blocks/2/rows/6/9": [
+"str",
+"-101.803931"
+],
+"relion5_star_io/blocks/2/rows/7#len": 18,
+"relion5_star_io/blocks/2/rows/7/0": [
+"str",
+"tomo25"
+],
+"relion5_star_io/blocks/2/rows/7/1": [
+"str",
+"tomo25/8"
+],
+"relion5_star_io/blocks/2/rows/7/10": [
+"str",
+"152.140497"
+],
+"relion5_star_io/blocks/2/rows/7/11": [
+"str",
+"87.050555"
+],
+"relion5_star_io/blocks/2/rows/7/12": [
+"str",
+"0.457940"
+],
+"relion5_star_io/blocks/2/rows/7/13": [
+"str",
+"1.614755"
+],
+"relion5_star_io/blocks/2/rows/7/14": [
+"str",
+"1.922791"
+],
+"relion5_star_io/blocks/2/rows/7/15": [
+"str",
+"2"
+],
+"relion5_star_io/blocks/2/rows/7/16": [
+"str",
+"Extract/job010/Subtomograms/tomo25/8_data.mrc"
+],
+"relion5_star_io/blocks/2/rows/7/17": [
+"str",
+"Extract/job010/Subtomograms/tomo25/8_weights.mrc"
+],
+"relion5_star_io/blocks/2/rows/7/2": [
+"str",
+"1"
+],
+"relion5_star_io/blocks/2/rows/7/3": [
+"str",
+"-115.197"
+],
+"relion5_star_io/blocks/2/rows/7/4": [
+"str",
+"-334.225"
+],
+"relion5_star_io/blocks/2/rows/7/5": [
+"str",
+"147.905"
+],
+"relion5_star_io/blocks/2/rows/7/6": [
+"str",
+"-165.595283"
+],
+"relion5_star_io/blocks/2/rows/7/7": [
+"str",
+"12.139008"
+],
+"relion5_star_io/blocks/2/rows/7/8": [
+"str",
+"-34.546469"
+],
+"relion5_star_io/blocks/2/rows/7/9": [
+"str",
+"-91.766142"
+],
+"relion5_star_io/blocks/2/rows/8#len": 18,
+"relion5_star_io/blocks/2/rows/8/0": [
+"str",
+"tomo26"
+],
+"relion5_star_io/blocks/2/rows/8/1": [
+"str",
+"tomo26/9"
+],
+"relion5_star_io/blocks/2/rows/8/10": [
+"str",
+"161.045603"
+],
+"relion5_star_io/blocks/2/rows/8/11": [
+"str",
+"93.322135"
+],
+"relion5_star_io/blocks/2/rows/8/12": [
+"str",
+"-4.645918"
+],
+"relion5_star_io/blocks/2/rows/8/13": [
+"str",
+"-1.405879"
+],
+"relion5_star_io/blocks/2/rows/8/14": [
+"str",
+"-3.369432"
+],
+"relion5_star_io/blocks/2/rows/8/15": [
+"str",
+"1"
+],
+"relion5_star_io/blocks/2/rows/8/16": [
+"str",
+"Extract/job010/Subtomograms/tomo26/9_data.mrc"
+],
+"relion5_star_io/blocks/2/rows/8/17": [
+"str",
+"Extract/job010/Subtomograms/tomo26/9_weights.mrc"
+],
+"relion5_star_io/blocks/2/rows/8/2": [
+"str",
+"1"
+],
+"relion5_star_io/blocks/2/rows/8/3": [
+"str",
+"505.899"
+],
+"relion5_star_io/blocks/2/rows/8/4": [
+"str",
+"769.505"
+],
+"relion5_star_io/blocks/2/rows/8/5": [
+"str",
+"-210.159"
+],
+"relion5_star_io/blocks/2/rows/8/6": [
+"str",
+"45.406857"
+],
+"relion5_star_io/blocks/2/rows/8/7": [
+"str",
+"25.851860"
+],
+"relion5_star_io/blocks/2/rows/8/8": [
+"str",
+"-20.472861"
+],
+"relion5_star_io/blocks/2/rows/8/9": [
+"str",
+"103.062524"
+],
+"relion5_star_io/box": [
+"int",
+48
+],
+"relion5_star_io/files#len": 2,
+"relion5_star_io/files/0": [
+"str",
+"/project/Extract/job010/Subtomograms/tomo24/4_data.mrc"
+],
+"relion5_star_io/files/1": [
+"str",
+"/project/Extract/job010/Subtomograms/tomo24/4_weights.mrc"
+],
+"relion5_star_io/opt": [
+"str",
+"\n# version 50001\n\ndata_\n\n_rlnTomoTomogramsFile Tomograms/job011/tomograms.star\n_rlnTomoParticlesFile External/job905/particles.star\n\n"
+],
+"relion5_star_io/premult#len": 2,
+"relion5_star_io/premult/0": [
+"int",
+1
+],
+"relion5_star_io/premult/1": [
+"int",
+1
+],
+"relion5_star_io/px": [
+"float",
+7.64
+],
+"relion5_star_io/text0": [
+"str",
+"\n# version 50001\n\ndata_general\n\n_rlnTomoSubTomosAre2DStacks 0\n\ndata_optics\n\nloop_\n_rlnOpticsGroup #1\n_rlnOpticsGroupName #2\n_rlnSphericalAberration #3\n_rlnVoltage #4\n_rlnTomoTiltSeriesPixelSize #5\n_rlnCtfDataAreCtfPremultiplied #6\n_rlnImageDimensionality #7\n_rlnTomoSubtomogramBinning #8\n_rlnImagePixelSize #9\n_rlnImageSize #10\n_rlnAmplitudeContrast #11\n1 optics1 2.700000 300.000000 1.910000 1 3 4.000000 7.640000 48 0.070000\n\ndata_particles\n\nloop_\n_rlnTomoName #1\n_rlnTomoParticleName #2\n_rlnOpticsGroup #3\n_rlnCenteredCoordinateXAngst #4\n_rlnCenteredCoordinateYAngst #5\n_rlnCenteredCoordinateZAngst #6\n_rlnTomoSubtomogramRot #7\n_rlnTomoSubtomogramTilt #8\n_rlnTomoSubtomogramPsi #9\n_rlnAngleRot #10\n_rlnAngleTilt #11\n_rlnAnglePsi #12\n_rlnOriginXAngst #13\n_rlnOriginYAngst #14\n_rlnOriginZAngst #15\n_rlnRandomSubset #16\n_rlnImageName #17\n_rlnCtfImage #18\ntomo24 tomo24/1 1 -668.574 -1.300 60.899 -169.671957 26.626695 154.155968 -154.648593 23.359311 161.398243 1.218836 -1.310069 0.113900 1 Extract/job010/Subtomograms/tomo24/1_data.mrc Extract/job010/Subtomograms/tomo24/1_weights.mrc\ntomo25 tomo25/2 1 293.117 -404.444 -217.219 103.694254 120.664905 4.457633 114.025117 98.833548 173.128910 -2.954905 0.537304 -0.163753 2 Extract/job010/Subtomograms/tomo25/2_data.mrc Extract/job010/Subtomograms/tomo25/2_weights.mrc\ntomo26 tomo26/3 1 -264.105 164.872 -158.819 108.792966 156.120039 -133.646518 -11.853646 49.886081 -150.077881 3.959443 -0.700513 -3.523087 1 Extract/job010/Subtomograms/tomo26/3_data.mrc Extract/job010/Subtomograms/tomo26/3_weights.mrc\ntomo24 tomo24/4 1 312.052 -536.011 240.859 -101.826627 5.953444 -107.723177 -55.530765 84.403469 146.208362 1.973611 -1.606793 -4.831228 2 Extract/job010/Subtomograms/tomo24/4_data.mrc Extract/job010/Subtomograms/tomo24/4_weights.mrc\ntomo25 tomo25/5 1 -612.317 893.585 -24.170 68.774370 9.840251 -167.741900 124.520438 105.818749 -68.864492 -1.826234 -4.107627 -3.273304 1 Extract/job010/Subtomograms/tomo25/5_data.mrc Extract/job010/Subtomograms/tomo25/5_weights.mrc\ntomo26 tomo26/6 1 -855.745 610.425 -20.218 -134.206950 133.064437 -109.564981 -157.708715 107.710579 142.472791 -4.730566 3.051360 -3.098300 2 Extract/job010/Subtomograms/tomo26/6_data.mrc Extract/job010/Subtomograms/tomo26/6_weights.mrc\ntomo24 tomo24/7 1 -732.777 -867.668 -124.215 81.760228 88.772211 127.051198 -101.803931 56.732894 -87.069293 4.783011 4.410060 -1.593138 1 Extract/job010/Subtomograms/tomo24/7_data.mrc Extract/job010/Subtomograms/tomo24/7_weights.mrc\ntomo25 tomo25/8 1 -115.197 -334.225 147.905 -165.595283 12.139008 -34.546469 -91.766142 152.140497 87.050555 0.457940 1.614755 1.922791 2 Extract/job010/Subtomograms/tomo25/8_data.mrc Extract/job010/Subtomograms/tomo25/8_weights.mrc\ntomo26 tomo26/9 1 505.899 769.505 -210.159 45.406857 25.851860 -20.472861 103.062524 161.045603 93.322135 -4.645918 -1.405879 -3.369432 1 Extract/job010/Subtomograms/tomo26/9_data.mrc Extract/job010/Subtomograms/tomo26/9_weights.mrc\n\n"
+],
+"relion5_star_io/text1": [
+"str",
+"\n# version 50001\n\ndata_general\n\n_rlnTomoSubTomosAre2DStacks 0\n\ndata_optics\n\nloop_\n_rlnOpticsGroup #1\n_rlnOpticsGroupName #2\n_rlnSphericalAberration #3\n_rlnVoltage #4\n_rlnTomoTiltSeriesPixelSize #5\n_rlnCtfDataAreCtfPremultiplied #6\n_rlnImageDimensionality #7\n_rlnTomoSubtomogramBinning #8\n_rlnImagePixelSize #9\n_rlnImageSize #10\n_rlnAmplitudeContrast #11\n1 optics1 2.700000 300.000000 1.910000 1 3 4.000000 7.640000 48 0.070000\n\ndata_particles\n\nloop_\n_rlnTomoName #1\n_rlnTomoParticleName #2\n_rlnOpticsGroup #3\n_rlnCenteredCoordinateXAngst #4\n_rlnCenteredCoordinateYAngst #5\n_rlnCenteredCoordinateZAngst #6\n_rlnTomoSubtomogramRot #7\n_rlnTomoSubtomogramTilt #8\n_rlnTomoSubtomogramPsi #9\n_rlnAngleRot #10\n_rlnAngleTilt #11\n_rlnAnglePsi #12\n_rlnOriginXAngst #13\n_rlnOriginYAngst #14\n_rlnOriginZAngst #15\n_rlnRandomSubset #16\n_rlnImageName #17\n_rlnCtfImage #18\ntomo24 tomo24/1 1 -668.574 -1.300 60.899 -169.671957 26.626695 154.155968 21.989862 156.593954 -142.507513 -28.560036 -15.692170 -18.825408 1 Extract/job010/Subtomograms/tomo24/1_data.mrc Extract/job010/Subtomograms/tomo24/1_weights.mrc\ntomo25 tomo25/2 1 293.117 -404.444 -217.219 103.694254 120.664905 4.457633 -160.615916 143.506776 139.624068 -15.797339 -5.799044 -9.715288 2 Extract/job010/Subtomograms/tomo25/2_data.mrc Extract/job010/Subtomograms/tomo25/2_weights.mrc\ntomo26 tomo26/3 1 -264.105 164.872 -158.819 108.792966 156.120039 -133.646518 -117.020733 154.696742 32.060728 7.586880 -10.456447 -13.951403 1 Extract/job010/Subtomograms/tomo26/3_data.mrc Extract/job010/Subtomograms/tomo26/3_weights.mrc\ntomo24 tomo24/4 1 312.052 -536.011 240.859 -101.826627 5.953444 -107.723177 -82.790838 132.088359 137.059457 -6.465025 10.310421 -6.888643 2 Extract/job010/Subtomograms/tomo24/4_data.mrc Extract/job010/Subtomograms/tomo24/4_weights.mrc\ntomo25 tomo25/5 1 -612.317 893.585 -24.170 68.774370 9.840251 -167.741900 99.881401 122.278214 21.615753 7.070033 3.441452 9.769314 1 Extract/job010/Subtomograms/tomo25/5_data.mrc Extract/job010/Subtomograms/tomo25/5_weights.mrc\ntomo26 tomo26/6 1 -855.745 610.425 -20.218 -134.206950 133.064437 -109.564981 21.192566 97.728148 112.188563 12.587473 14.029378 22.391376 2 Extract/job010/Subtomograms/tomo26/6_data.mrc Extract/job010/Subtomograms/tomo26/6_weights.mrc\ntomo24 tomo24/7 1 -732.777 -867.668 -124.215 81.760228 88.772211 127.051198 105.286573 67.961649 114.778043 2.343986 -8.839683 16.603427 1 Extract/job010/Subtomograms/tomo24/7_data.mrc Extract/job010/Subtomograms/tomo24/7_weights.mrc\ntomo25 tomo25/8 1 -115.197 -334.225 147.905 -165.595283 12.139008 -34.546469 82.093511 103.426304 -82.690229 4.158817 8.320471 3.501347 2 Extract/job010/Subtomograms/tomo25/8_data.mrc Extract/job010/Subtomograms/tomo25/8_weights.mrc\ntomo26 tomo26/9 1 505.899 769.505 -210.159 45.406857 25.851860 -20.472861 151.211971 49.072863 -154.059836 -11.468938 -11.572137 -21.915356 1 Extract/job010/Subtomograms/tomo26/9_data.mrc Extract/job010/Subtomograms/tomo26/9_weights.mrc\n\n"
+],
+"shifts/best#len": 2,
+"shifts/best/1": [
+"float",
+1.0
+],
+"shifts/conv/frame": [
+"str",
+"as is"
+],
+"shifts/conv/perm#len": 3,
+"shifts/conv/perm/0": [
+"int",
+2
+],
+"shifts/conv/perm/1": [
+"int",
+1
+],
+"shifts/conv/perm/2": [
+"int",
+0
+],
+"shifts/conv/rule": [
+"str",
+"fixed (truth-free)"
+],
+"shifts/conv/signs#len": 3,
+"shifts/conv/signs/0": [
+"int",
+1
+],
+"shifts/conv/signs/1": [
+"int",
+1
+],
+"shifts/conv/signs/2": [
+"int",
+1
+],
+"star_block_io_and_k_from_fsc/k37#len": 2,
+"star_block_io_and_k_from_fsc/k37/0": [
+"int",
+11
+],
+"star_block_io_and_k_from_fsc/k37/1": [
+"int",
+20
+],
+"star_block_io_and_k_from_fsc/k61#len": 2,
+"star_block_io_and_k_from_fsc/k61/0": [
+"int",
+20
+],
+"star_block_io_and_k_from_fsc/k61/1": [
+"int",
+20
+],
+"star_block_io_and_k_from_fsc/parts#len": 6,
+"star_block_io_and_k_from_fsc/parts/0/rlnAnglePsi": [
+"str",
+"-30.000000"
+],
+"star_block_io_and_k_from_fsc/parts/0/rlnAngleRot": [
+"str",
+"0.000000"
+],
+"star_block_io_and_k_from_fsc/parts/0/rlnAngleTilt": [
+"str",
+"90.000000"
+],
+"star_block_io_and_k_from_fsc/parts/0/rlnImageName": [
+"str",
+"p0.mrc"
+],
+"star_block_io_and_k_from_fsc/parts/1/rlnAnglePsi": [
+"str",
+"-25.000000"
+],
+"star_block_io_and_k_from_fsc/parts/1/rlnAngleRot": [
+"str",
+"10.000000"
+],
+"star_block_io_and_k_from_fsc/parts/1/rlnAngleTilt": [
+"str",
+"89.000000"
+],
+"star_block_io_and_k_from_fsc/parts/1/rlnImageName": [
+"str",
+"p1.mrc"
+],
+"star_block_io_and_k_from_fsc/parts/2/rlnAnglePsi": [
+"str",
+"-20.000000"
+],
+"star_block_io_and_k_from_fsc/parts/2/rlnAngleRot": [
+"str",
+"20.000000"
+],
+"star_block_io_and_k_from_fsc/parts/2/rlnAngleTilt": [
+"str",
+"88.000000"
+],
+"star_block_io_and_k_from_fsc/parts/2/rlnImageName": [
+"str",
+"p2.mrc"
+],
+"star_block_io_and_k_from_fsc/parts/3/rlnAnglePsi": [
+"str",
+"-15.000000"
+],
+"star_block_io_and_k_from_fsc/parts/3/rlnAngleRot": [
+"str",
+"30.000000"
+],
+"star_block_io_and_k_from_fsc/parts/3/rlnAngleTilt": [
+"str",
+"87.000000"
+],
+"star_block_io_and_k_from_fsc/parts/3/rlnImageName": [
+"str",
+"p3.mrc"
+],
+"star_block_io_and_k_from_fsc/parts/4/rlnAnglePsi": [
+"str",
+"-10.000000"
+],
+"star_block_io_and_k_from_fsc/parts/4/rlnAngleRot": [
+"str",
+"40.000000"
+],
+"star_block_io_and_k_from_fsc/parts/4/rlnAngleTilt": [
+"str",
+"86.000000"
+],
+"star_block_io_and_k_from_fsc/parts/4/rlnImageName": [
+"str",
+"p4.mrc"
+],
+"star_block_io_and_k_from_fsc/parts/5/rlnAnglePsi": [
+"str",
+"-5.000000"
+],
+"star_block_io_and_k_from_fsc/parts/5/rlnAngleRot": [
+"str",
+"50.000000"
+],
+"star_block_io_and_k_from_fsc/parts/5/rlnAngleTilt": [
+"str",
+"85.000000"
+],
+"star_block_io_and_k_from_fsc/parts/5/rlnImageName": [
+"str",
+"p5.mrc"
+],
+"star_block_io_and_k_from_fsc/text": [
+"str",
+"# version 50001\n\ndata_optics\n\nloop_\n_rlnOpticsGroup #1\n_rlnOpticsGroupName #2\n_rlnVoltage #3\n_rlnSphericalAberration #4\n_rlnAmplitudeContrast #5\n_rlnImagePixelSize #6\n_rlnImageSize #7\n_rlnImageDimensionality #8\n1 opticsGroup1 300.0 2.7 0.1 4.0 90 3\n\ndata_particles\n\nloop_\n_rlnImageName #1\n_rlnAngleRot #2\n_rlnAngleTilt #3\n_rlnAnglePsi #4\np0.mrc 0.000000 90.000000 -30.000000\np1.mrc 10.000000 89.000000 -25.000000\np2.mrc 20.000000 88.000000 -20.000000\np3.mrc 30.000000 87.000000 -15.000000\np4.mrc 40.000000 86.000000 -10.000000\np5.mrc 50.000000 85.000000 -5.000000\n"
+]
+}
+}

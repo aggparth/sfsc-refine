@@ -1,0 +1,34 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below, and cite the SFSC paper it builds on (references)."
+title: "SFSC refine: subtomogram alignment by maximising the spectral SNR-based Fourier shell correlation"
+type: software
+authors:
+  - family-names: Aggarwal
+    given-names: Parth
+    affiliation: "Indian Institute of Technology Roorkee"
+version: 0.1.0
+license: MIT
+keywords:
+  - cryo-electron tomography
+  - subtomogram averaging
+  - subtomogram alignment
+  - Fourier shell correlation
+  - RELION
+references:
+  - type: article
+    title: "Assessment of scoring functions to rank the quality of 3D subtomogram clusters from cryo-electron tomography"
+    authors:
+      - family-names: Singla
+        given-names: Jitin
+      - family-names: White
+        given-names: Kate L.
+      - family-names: Stevens
+        given-names: Raymond C.
+      - family-names: Alber
+        given-names: Frank
+    journal: "Journal of Structural Biology"
+    volume: 213
+    issue: 2
+    start: 107727
+    year: 2021
+    doi: 10.1016/j.jsb.2021.107727

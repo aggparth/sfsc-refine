@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sfsc-refine"
+version = "0.1.0"
+description = "Subtomogram alignment by maximising the spectral signal-to-noise-ratio-based Fourier shell correlation (SFSC), with RELION 5 and EMAN2 baselines"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Parth Aggarwal" }]
+dependencies = [
+    "numpy>=1.26,<2",
+    "scipy>=1.11",
+    "mrcfile>=1.5",
+    "matplotlib>=3.8",
+    "PyYAML>=5.4",
+]
+
+[project.optional-dependencies]
+gpu = ["cupy-cuda12x>=13"]
+torch = ["torch>=2.1"]
+test = ["pytest>=7", "tomli>=1.1; python_version < '3.11'"]
+
+[project.scripts]
+# Alignment with SFSC
+sfsc-simulated = "sfsc_refine.pipelines.simulated:main"
+sfsc-real = "sfsc_refine.pipelines.real_data:main"
+sfsc-global-search = "sfsc_refine.pipelines.global_search:main"
+# Baselines
+sfsc-eman2-simulated = "sfsc_refine.pipelines.simulated_eman2:main"
+sfsc-baselines-real = "sfsc_refine.pipelines.real_baselines:main"
+sfsc-relion-baseline = "sfsc_refine.relion.baseline:main"
+sfsc-relion-prepare = "sfsc_refine.relion.prepare:main"
+# RELION: scoring, and SFSC as a RELION 5 External job
+sfsc-relion-score = "sfsc_refine.relion.score:main"
+sfsc-relion-external = "sfsc_refine.relion.external_job:main"
+# Chlamydomonas (EMPIAR-11830) RELION 5 pipeline
+sfsc-chlamy-prepare = "sfsc_refine.pipelines.chlamy.prepare:main"
+sfsc-chlamy-pipeline = "sfsc_refine.pipelines.chlamy.pipeline:main"
+sfsc-chlamy-template-match = "sfsc_refine.pipelines.chlamy.template_match:main"
+sfsc-chlamy-relion-steps = "sfsc_refine.pipelines.chlamy.relion_steps:main"
+# Data preparation
+sfsc-prep-ribosome = "sfsc_refine.data_prep.ribosome:main"
+sfsc-prep-ribosome-1400 = "sfsc_refine.data_prep.ribosome_1400:main"
+sfsc-prep-ribosome-flip = "sfsc_refine.data_prep.ribosome_flip:main"
+sfsc-prep-groel-mask = "sfsc_refine.data_prep.groel_mask:main"
+sfsc-prep-groel = "sfsc_refine.data_prep.groel:main"
+sfsc-prep-apoferritin = "sfsc_refine.data_prep.apoferritin:main"
+sfsc-data-checks = "sfsc_refine.data_prep.checks:main"
+sfsc-data-manifest = "sfsc_refine.data_prep.manifest:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+sfsc_refine = ["relion/scripts/*.sh"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["gpu: needs a free CUDA GPU"]
