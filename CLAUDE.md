@@ -47,9 +47,24 @@ The machine: an NVIDIA GB300 (Grace CPU, **aarch64**, Blackwell Ultra GPU), Ubun
 The student's plan (10 Dec): bring only the **bin-2 Chlamydomonas particles** and run **ours as the External job on the GPU**.
 The RELION preprocessing is not rerun here. Each step below needs the student's OK before it starts.
 
-1. **Access and identity.** The repository is private; this machine reaches it with its own deploy key, used through the
-   repository's `core.sshCommand`. Set the repository-local `user.name` and `user.email` to the student's (ask), never the
-   machine account's.
+**This is not the student's machine** (a shared account; the student: "I am not the owner ... whatever has to be done must be
+inside my folder; I cannot do system-level stuff"). Ask for the path of the student's folder; everything goes under it:
+- No sudo, no apt, no system-wide installs, no services, nothing in /etc or /usr.
+- Nothing in the account's home folder: no edits to its dotfiles (.bashrc, .profile, .gitconfig, .condarc), no keys or
+  known_hosts in its ~/.ssh, no packages in its ~/.local, no environments or package caches in its conda installation.
+- How: an own Miniforge (conda-forge's installer for aarch64, batch mode, prefix inside the folder), never `conda init`;
+  a file `env.sh` in the folder, sourced at the start of each session, that puts the folder's programs first on PATH and
+  points every cache into the folder: `XDG_CACHE_HOME`, `PIP_CACHE_DIR`, `CONDA_PKGS_DIRS`, `CUPY_CACHE_DIR`,
+  `MPLCONFIGDIR`, plus `PYTHONNOUSERSITE=1` (so the account's own ~/.local packages never mix in; here it is right for tests
+  too). ssh ignores $HOME, so git's ssh command names the key and a known_hosts file inside the folder explicitly
+  (`-i <key> -o IdentitiesOnly=yes -o UserKnownHostsFile=<folder file>`). conda may still note new environments in a
+  one-line list in the account's ~/.conda; say so to the student.
+- GPU and CPU are shared with other users: check `nvidia-smi` and the load before starting anything, use only what the
+  run needs, and stop only processes of ours by a verified PID.
+
+1. **Access and identity.** The repository is private; this machine reaches it with its own deploy key, kept inside the
+   student's folder and used through the repository's `core.sshCommand`. Set the repository-local `user.name` and
+   `user.email` to the student's (ask), never the machine account's.
 2. **Install** (docs/install.md): `conda env create -f environment.yml` (conda-forge builds for linux-aarch64; if a pinned
    package is missing on aarch64, report it rather than silently changing versions), `pip install -e ".[gpu,test]"`, then
    `CUDA_VISIBLE_DEVICES="" python -m pytest -q tests/cpu` and `python -m pytest -q tests/gpu`. The GPU tests are the first
@@ -57,8 +72,10 @@ The RELION preprocessing is not rerun here. Each step below needs the student's 
    If they fail, show the error and propose the fix (likely a newer CuPy) before changing anything.
 3. **RELION 5.** The External job calls only `relion_reconstruct`, `relion_mask_create` and `relion_postprocess` (K between
    the halves). A CPU-only build without the GUI is enough. Build the version the old machine used, **5.0.0 commit adfec8**,
-   so that the first numbers compare directly (RELION's installation page: CMake older than 3.27 for RELION 5.0.x). No
-   tested RELION build on Grace was found; report problems rather than guess.
+   so that the first numbers compare directly (RELION's installation page: CMake older than 3.27 for RELION 5.0.x). Build
+   from source inside the folder with an install prefix there; take missing build tools (CMake, a C++ compiler, MPI,
+   libtiff) from conda-forge into the folder rather than the system, and let RELION build its own FFTW. No tested RELION
+   build on Grace was found; report problems rather than guess.
 4. **Data.** The student copies, keeping RELION's relative paths under one project folder:
    - `Extract/job010/` (39 GB): `particles.star`, `optimisation_set.star`, and `Subtomograms/tomo*/<n>_data.mrc` and
      `<n>_weights.mrc` for 3431 particles from tomograms tomo24, 34, 35, 37 and 50 (3D pseudo-subtomograms, box 144,
