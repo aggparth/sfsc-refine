@@ -49,6 +49,7 @@ from sfsc_refine import config
 from sfsc_refine.fsc import wedge_average as fa                  # noqa: F401  (before the log tee: it reconfigures stdout on import)
 from sfsc_refine.objective import shell_sfsc as oc
 from sfsc_refine.pipelines import simulated_eman2 as fca
+from sfsc_refine import naming
 from sfsc_refine.utils.errors import UserError, program
 
 CAP = 3000
@@ -65,7 +66,7 @@ def start_poses(dataset, start, source, c, h, idx):
         return (np.tile(np.eye(3), (len(idx), 1, 1)), np.zeros((len(idx), 3)),
                 dict(start_from="identity", start_iteration=None, start_run=None, start_choice="none (identity)", start_pick="identity"))
     if start in ("global", "global_dk"):                   # pipelines.global_search's poses in the source run folder;
-        d = runs.RESULTS_HOME / source / f"c{c}" / h / start  # global_dk = its Dynamic K mode (folder global_dk)
+        d = naming.find_arm(runs.RESULTS_HOME / source, f"c{c}", h, start)  # global_dk = its Dynamic K mode (folder global_dk)
         if not np.array_equal(np.load(d / "particle_index.npy"), idx):
             raise UserError(f"{source} c{c} half {h}: {start}'s particles are not this half's (another split)")
         return (np.load(d / "final_R.npy"), np.load(d / "final_tau.npy"),
@@ -186,7 +187,7 @@ def main():
                         continue
                     sel = idx if n_half is None else idx[:n_half]
                     key = f"c{c}/{h}/{method}"
-                    d = out / f"c{c}" / h / method
+                    d = naming.arm_dir(out, f"c{c}", h, method)
                     if (d / "final_R.npy").exists():
                         print(f"[{key}] done before; skipped", flush=True)
                         continue
@@ -194,6 +195,7 @@ def main():
                     if d.exists() and not resumable:
                         shutil.rmtree(d)
                     d.mkdir(parents=True, exist_ok=True)
+                    naming.write_arm_config(d, "sfsc-simulated", dataset, f"c{c}", h, method)    # what this arm is
                     oc.write_arm_provenance(str(d), prov_files, dict(arm=key, dataset=dataset))   # this invocation's code
                     from sfsc_refine import plan as pl      # advisory: the machine and the plan, in plan.json
                     pl.record(d, pl.Problem(len(sel), P.shape[-1]), log=lambda m: print(m, flush=True))

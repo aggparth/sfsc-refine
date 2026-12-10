@@ -2,7 +2,8 @@
 """Run-folder naming, the log tee and the code fingerprint.
 
 Provided:
-  run_folder_name(variants, label=None, when=None)   name of a run folder: Run_<what>_<YYYY-MM-DD>_<hour><am|pm>
+  run_folder_name(variants, label=None, when=None)   name of a run folder (setting run_folder; default
+                                                     Run_<what>_<YYYY-MM-DD>_<hour><am|pm>; naming.run_name)
   RESULTS_HOME, LOGS_HOME                            run-folder lookup of utils.paths (results/ and logs/)
   _Tee                                               writes a stream to several files at once (log file and console)
   code_fingerprint(at_commit=None)                   hash of the modules whose content determines a run's numbers
@@ -39,17 +40,14 @@ def run_folder_name(variants, label=None, when=None):
         Run_magnitude-series_2026-09-19_3pm      (explicit label)
         Run_7variants_2026-09-19_11am            (more than three variants)
     """
-    when = when or time.localtime()
-    # %I is zero-padded, so strip the leading zero: 3pm, not 03pm.
-    stamp = (time.strftime("%Y-%m-%d_", when)
-             + time.strftime("%I%p", when).lstrip("0").lower())
+    from sfsc_refine import naming
     if label:
         what = label
     elif len(variants) <= 3:
         what = "+".join(variants)
     else:
         what = f"{len(variants)}variants"
-    return f"Run_{what}_{stamp}"
+    return naming.run_name(what, when or time.localtime())
 
 
 class _Tee:

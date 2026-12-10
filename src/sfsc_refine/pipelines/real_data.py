@@ -55,6 +55,7 @@ import numpy as np
 from sfsc_refine import config
 from sfsc_refine.fsc import wedge_average as fa                  # before any output redirection: it reconfigures stdout on import
 from sfsc_refine.objective import shell_sfsc as oc
+from sfsc_refine import naming
 from sfsc_refine.utils.errors import UserError, program
 
 # the data setting (config/paths.local.ini or SFSC_DATA; default <repository>/DATA), read once at import; --data=DIR
@@ -131,7 +132,7 @@ def eman2_start(src, name, h, sel, Q, spec):
         # another method's final poses, as stored in this run (<set>/<half>/<method>/final_R.npy, final_tau.npy: this package's
         # convention, relative to the set's particles); the mean shift is removed as for the EMAN2 start
         m_ = spec.split(":", 1)[1]
-        d = src / name / h / m_
+        d = naming.find_arm(src, name, h, m_)
         full = np.load(d / "particle_index.npy")
         if not np.array_equal(full[:len(sel)], sel):
             raise UserError(f"{m_}'s half holds other particles")
@@ -143,10 +144,10 @@ def eman2_start(src, name, h, sel, Q, spec):
     if tag != "eman2_rc":
         raise UserError(f"--start-from={spec}: eman2_rc:N, relion:N, relion:final or stored:METHOD")
     it = int(it)
-    full = np.asarray(json.load(open(src / name / h / tag / "record.json"))["particle_index_within_cluster"])
+    full = np.asarray(json.load(open(naming.find_arm(src, name, h, tag) / "record.json"))["particle_index_within_cluster"])
     if not np.array_equal(full[:len(sel)], sel):
         raise UserError("EMAN2's half holds other particles")
-    d = src / name / h / f"{tag}_work"
+    d = naming.find_arm(src, name, h, f"{tag}_work")
     Rf = np.load(d / f"poses_{it:02d}.npy")[:len(sel)]
     _, t = eb.poses_from(d / f"xf_{it:02d}.json", len(full))
     tau = np.asarray(t, dtype=np.float64)[:len(sel), ::-1]       # EMAN2's shift: axes reversed, signs + (see pipelines.real_baselines)
@@ -250,11 +251,12 @@ def main():
                     continue
                 sel = idx if n_half is None else idx[:n_half]
                 key = f"{name}/{h}/{folder}"
-                d = out / name / h / folder
+                d = naming.arm_dir(out, name, h, folder)
                 if (d / "final_R.npy").exists():
                     print(f"[{key}] done before; skipped", flush=True)
                     continue
                 d.mkdir(parents=True, exist_ok=True)
+                naming.write_arm_config(d, "sfsc-real", name, name, h, folder)   # what this arm is
                 if scratch is None:                         # this invocation's code, in the arm folder (see oc.write_arm_provenance)
                     oc.write_arm_provenance(str(d), prov_files, dict(arm=key))
                 from sfsc_refine import plan as pl          # advisory: the machine and the plan, in plan.json

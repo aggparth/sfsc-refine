@@ -59,6 +59,7 @@ import time
 import numpy as np
 from pathlib import Path
 from sfsc_refine import config
+from sfsc_refine import naming
 from sfsc_refine.utils.errors import CommandFailed, UserError, program
 
 HOST = config.get("relion_host")
@@ -237,11 +238,12 @@ def agree_mask(s, h):
     (`relion.pose_frames.frame`: robust chordal fit, the better of left / right)."""
     if (s, h) not in _AGREE:
         from sfsc_refine.relion import pose_frames as npc
-        al = run_dir(SETS[s]["align"]) / s
-        idx, Rr = np.load(al / h / "relion" / "particle_index.npy"), np.load(al / h / "relion" / "final_R.npy")
+        run = run_dir(SETS[s]["align"])
+        rel = naming.find_arm(run, s, h, "relion")
+        idx, Rr = np.load(rel / "particle_index.npy"), np.load(rel / "final_R.npy")
         keep = np.ones(len(idx), dtype=bool)
         for m in SETS[s]["keep_by"]:
-            d = al / h / m
+            d = naming.find_arm(run, s, h, m)
             if not np.array_equal(np.load(d / "particle_index.npy"), idx):
                 raise UserError(f"{s} half {h}: {m}'s particles are not this half's (another split)")
             keep &= npc.frame(np.load(d / "final_R.npy"), Rr)[2] < SETS[s]["keep_within_deg"]
@@ -261,7 +263,7 @@ def nested_poses(s, src, al, h, idx, m):
     for x in (s, src):
         if not np.allclose(np.load(Path(ra.SETS[x]) / "start_R.npy"), np.eye(3)):
             raise UserError(f"{x}: start poses are not the identity; this score assumes they are")
-    d = al / src / h / m
+    d = naming.find_arm(al, src, h, m)
     where = {int(man_s[int(j)]): k for k, j in enumerate(np.load(d / "particle_index.npy"))}
     k = np.array([where[int(man_t[int(i)])] for i in idx])
     return np.load(d / "final_R.npy")[k], np.load(d / "final_tau.npy")[k]
@@ -271,23 +273,25 @@ def poses(s, c, m):
     """{half: (particle index, R (relative to the loaded particles), tau about the half's mean)}."""
     if SETS[s]["kind"] == "real":
         from sfsc_refine.pipelines import real_data as ra
-        al = run_dir(SETS[s]["align"]) / s
+        al_run = run_dir(SETS[s]["align"])
+        al = al_run / s                                               # the set's run-level folder (relion_work)
         Q = np.load(Path(ra.SETS[s]) / "start_R.npy")
         ref_m = SETS[s].get("ref") or next(x for x in SETS[s]["methods"] if x != "start")
         runs_ = SETS[s].get("runs", {})                               # a method's own align run (profile 'doc')
         alias = SETS[s].get("alias", {})                              # {method: (sister set, arm)}, an arm read
-        alm = run_dir(runs_.get(m, SETS[s]["align"])) / alias.get(m, (s, m))[0]      # from a set with the same particles and halves
-        alr = run_dir(runs_.get(ref_m, SETS[s]["align"])) / alias.get(ref_m, (s, ref_m))[0]
+        # (run, (set, arm)) of method m and of the reference method: an alias reads a set with the same particles and halves
+        alm = run_dir(runs_.get(m, SETS[s]["align"])), alias.get(m, (s, m))
+        alr = run_dir(runs_.get(ref_m, SETS[s]["align"])), alias.get(ref_m, (s, ref_m))
         out = {}
         for h in "AB":
-            idx = np.load(alr / h / alias.get(ref_m, (s, ref_m))[1] / "particle_index.npy")
+            idx = np.load(naming.find_arm(alr[0], alr[1][0], h, alr[1][1]) / "particle_index.npy")
             if m == "start":
                 R, tau = Q[idx], np.zeros((len(idx), 3))
             elif m.split("_", 1)[0] in SETS[s].get("nested_from", {}):   # profile 'nested': a larger set's poses
                 pre, base_m = m.split("_", 1)
                 R, tau = nested_poses(s, SETS[s]["nested_from"][pre], run_dir(SETS[s]["align"]), h, idx, base_m)
             elif m.endswith("_start"):                                # ours' own start poses (profile 'iter')
-                d = al / h / m[:-len("_start")]
+                d = naming.find_arm(al_run, s, h, m[:-len("_start")])
                 if not np.array_equal(np.load(d / "particle_index.npy"), idx):
                     raise UserError(f"{s} half {h}: {m}'s particles are not this half's (another split)")
                 R, tau = np.load(d / "start_R.npy"), np.load(d / "start_tau.npy")
@@ -296,12 +300,12 @@ def poses(s, c, m):
             elif m.startswith("e2it"):                                # EMAN2's iteration k, as eman2_iter_fsc.one_iteration
                 from sfsc_refine.eman2 import commands as eb
                 k = int(m[4:])
-                d = al / h / "eman2_rc_work"
+                d = naming.find_arm(al_run, s, h, "eman2_rc_work")
                 _, t = eb.poses_from(d / f"xf_{k:02d}.json", len(idx))
                 R = np.einsum("nij,njk->nik", Q[idx], np.load(d / f"poses_{k:02d}.npy"))
                 tau = np.asarray(t, dtype=np.float64)[:, ::-1]
             else:
-                d = alm / h / alias.get(m, (s, m))[1]
+                d = naming.find_arm(alm[0], alm[1][0], h, alm[1][1])
                 if not np.array_equal(np.load(d / "particle_index.npy"), idx):
                     raise UserError(f"{s} half {h}: {m}'s particles are not this half's (another split)")
                 R, tau = np.load(d / "final_R.npy"), np.load(d / "final_tau.npy")
@@ -318,13 +322,14 @@ def poses(s, c, m):
     runs_ = SETS[s].get("runs", {})                                   # a method's own align run (profile 'doc')
     ref_m = SETS[s].get("ref", "trans")                                # the method whose record gives the halves' particles
     base_m = m[:-len("_start")] if m.endswith("_start") else m     # <method>_start = ours' start poses
-    al = run_dir(runs_.get(base_m, SETS[s]["align"])) / f"c{c}"
+    al = run_dir(runs_.get(base_m, SETS[s]["align"]))
     alr_run = runs_.get(ref_m, SETS[s]["align"])
-    rr = run_dir(SETS[s]["relion_run"]) / f"c{c}"
+    rr = run_dir(SETS[s]["relion_run"])
     out = {}
     for h in "AB":
         src = rr if m == "relion" else al
-        ref = (rr / h / "relion") if m == "relion" else (run_dir(alr_run) / f"c{c}" / h / ref_m)
+        ref = (naming.find_arm(rr, f"c{c}", h, "relion") if m == "relion"
+               else naming.find_arm(run_dir(alr_run), f"c{c}", h, ref_m, must_exist=False))
         idx = np.load(ref / "particle_index.npy") if (ref / "particle_index.npy").exists() else None
         if idx is None:
             rec = _j.load(open(run_dir(alr_run) / "align.json"))[f"c{c}/{h}/{ref_m}"]
@@ -340,13 +345,13 @@ def poses(s, c, m):
             from sfsc_refine.relion import iterations as fci
             R, tau = fci.eman2_poses(run_dir(SETS[s]["align"]), c, h, int(m[4:]), len(idx))
         elif m.endswith("_start"):                                    # start_R / start_tau saved by `pipelines.simulated`
-            d = al / h / base_m
+            d = naming.find_arm(al, f"c{c}", h, base_m)
             if (d / "particle_index.npy").exists():
                 if not np.array_equal(np.load(d / "particle_index.npy"), idx):
                     raise UserError(f"{s} c{c} half {h}: {m}'s particles are not this half's (another split)")
             R, tau = np.load(d / "start_R.npy"), np.load(d / "start_tau.npy")
         else:
-            d = src / h / m
+            d = naming.find_arm(src, f"c{c}", h, m)
             R = np.load(d / "final_R.npy")
             if (d / "final_tau.npy").exists():
                 tau = np.load(d / "final_tau.npy")
@@ -749,7 +754,7 @@ def reuse_source(u, profile, arg, out):
     best = None
     for d in runs.RESULTS_HOME.iterdir():                             # every run folder, any layout (runs.Home)
         f = d / "relion_score_summary.json"
-        if not d.name.startswith("Run_relion-score_") or not f.exists():
+        if naming.match_run(d.name)["label"] != "relion-score" or not f.exists():
             continue
         if d.resolve() == Path(out).resolve():
             continue

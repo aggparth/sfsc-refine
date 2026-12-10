@@ -56,6 +56,7 @@ import time
 
 import numpy as np
 from sfsc_refine import config
+from sfsc_refine import naming
 from sfsc_refine.utils.errors import UserError, program
 
 N = 90
@@ -179,9 +180,12 @@ def main():
                                      command=["relion_refine_mpi"] + DEFAULTS, prepare_only=prepare))
     wedge = READ_mrc(dataset_specs.WEDGE_MASK).astype(np.float64)[:N, :N, :N]
     for c in clusters:
-        if all((out / f"c{c}" / h / method / "final_R.npy").exists() for h in ("A", "B")):
+        if all((naming.arm_dir(out, f"c{c}", h, method) / "final_R.npy").exists() for h in ("A", "B")):
             print(f"[c{c}] done before; skipped", flush=True)
             continue
+        for h in ("A", "B"):                                    # what these arms are (both made by one RELION run)
+            naming.write_arm_config(naming.arm_dir(out, f"c{c}", h, method), "sfsc-relion-baseline", dataset, f"c{c}", h,
+                                    method)
         t0 = time.time()
         P, _, ids = fca.load_cluster(c, dataset=dataset)
         H = fca.halves(len(P))
@@ -229,7 +233,7 @@ def main():
         got = {int(r["rlnImageName"].split("/p")[-1].split(".")[0]): r for r in read_star_block(final, "particles")}
         model = read_star_block(d / "run" / "run_model.star", "model_general") if (d / "run" / "run_model.star").exists() else []
         for h, sub in (("A", 1), ("B", 2)):
-            hd = out / f"c{c}" / h / method
+            hd = naming.arm_dir(out, f"c{c}", h, method)
             hd.mkdir(parents=True, exist_ok=True)
             R, T = [], []
             for i in H[h]:

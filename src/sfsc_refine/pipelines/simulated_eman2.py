@@ -53,6 +53,7 @@ import numpy as np
 from sfsc_refine import config
 from sfsc_refine.fsc import wedge_average as fa                  # noqa: F401  (before the log tee: it reconfigures stdout on import)
 from sfsc_refine.objective import shell_sfsc as oc
+from sfsc_refine import naming
 from sfsc_refine.utils.errors import UserError, program
 
 METHODS = ("eman2",)          # the SFSC alignment of these sets is pipelines.simulated
@@ -144,7 +145,7 @@ def collect(out):
     old = out / "align.json"
     if old.exists():                                   # records kept only here by earlier runs
         rec.update(json.load(open(old)))
-    for f in sorted(out.glob("c*/*/*/record.json")):
+    for f in naming.arm_files(out, "record.json", legacy_glob="c*/*/*/record.json"):
         r = json.load(open(f))
         rec[f"c{r['cluster']}/{r['half']}/{r['method']}"] = r
     tmp = out / f"align.json.tmp{os.getpid()}"              # one per process: two may rebuild at once
@@ -222,7 +223,7 @@ def main():
                     Ph = P[sel]
                     for m in methods:
                         key = f"c{c}/{h}/{m}"
-                        d = out / f"c{c}" / h / m
+                        d = naming.arm_dir(out, f"c{c}", h, m)
                         if (d / "final_R.npy").exists():
                             print(f"[{key}] done before; skipped", flush=True)
                             continue
@@ -231,6 +232,7 @@ def main():
                         if d.exists() and not resumable:
                             shutil.rmtree(d)
                         d.mkdir(parents=True, exist_ok=True)
+                        naming.write_arm_config(d, "sfsc-eman2-simulated", dataset, f"c{c}", h, m)   # what this arm is
                         if resumable:
                             print(f"[{key}] a checkpoint exists: resuming", flush=True)
                         print(f"[{key}] {len(Ph)} particles ({len(sel)} of the cluster's {h}-half), start {time.strftime('%H:%M')}", flush=True)

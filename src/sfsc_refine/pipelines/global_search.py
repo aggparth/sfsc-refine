@@ -54,6 +54,7 @@ import sys
 import time
 
 import numpy as np
+from sfsc_refine import naming
 from sfsc_refine.utils.errors import UserError, program
 
 KMIN = 3
@@ -507,11 +508,11 @@ def main():
                     continue
                 if n_max is not None:
                     idx = idx[:n_max]
-                d = out / unit / h / tag
+                d = naming.arm_dir(out, unit, h, tag)
                 if (d / "final_R.npy").exists():
                     print(f"[{name}/{unit}/{h}/{tag}] done before; skipped", flush=True)
                     continue
-                d.mkdir(parents=True, exist_ok=True)
+                naming.write_arm_config(d, "sfsc-global-search", name, unit, h, tag)   # what this arm is
                 t0 = time.time()
                 # from identity for every set: a global search must not use a stored alignment
                 R, tau, info = search_half(P[idx], mask, K=int(args.get("K", 8)), margin=int(args.get("margin", 3)), max_shift=float(args.get("max-shift", 6)))
@@ -538,7 +539,7 @@ def main_dk(args, units, name, out, logs, fca, ra, oc, runs, B, contextlib, n_ma
         tee = B._Tee(lf, sys.__stdout__)
         with contextlib.redirect_stdout(tee), contextlib.redirect_stderr(tee):
             for unit, loader in units:
-                if all((out / unit / h / tag / "final_R.npy").exists() for h in "AB"):
+                if all((naming.arm_dir(out, unit, h, tag) / "final_R.npy").exists() for h in "AB"):
                     print(f"[{name}/{unit}/{tag}] done before; skipped", flush=True)
                     continue
                 if sim:
@@ -550,12 +551,14 @@ def main_dk(args, units, name, out, logs, fca, ra, oc, runs, B, contextlib, n_ma
                 halves = fca.halves(len(P))
                 if n_max is not None:
                     halves = {h: i[:n_max] for h, i in halves.items()}
+                for h in halves:                                # what these arms are (both made by one search)
+                    naming.write_arm_config(naming.arm_dir(out, unit, h, tag), "sfsc-global-search", name, unit, h, tag)
                 t0 = time.time()
                 kc = gold_k_check(P, halves, rw, Q, out / unit / f"{tag}_kwork", log=lambda m: print(m, flush=True))
                 R, tau, info = search_dk(P, mask, halves, kc, schedule=schedule, margin=int(args.get("margin", 3)),
                                          max_shift=float(args.get("max-shift", 6)), log=lambda m: print(m, flush=True))
                 for h, idx in halves.items():
-                    d = out / unit / h / tag
+                    d = naming.arm_dir(out, unit, h, tag)
                     d.mkdir(parents=True, exist_ok=True)
                     np.save(d / "final_R.npy", R[h])
                     np.save(d / "final_tau.npy", tau[h])

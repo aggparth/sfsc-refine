@@ -22,6 +22,16 @@ def exit_if_help(doc, argv=None):
         raise SystemExit(0)
 
 
+def options_given(argv=None):
+    """{name: value} of the --name=value options and {name: True} of the --name switches given (an arm's config.json)."""
+    out = {}
+    for a in (sys.argv[1:] if argv is None else argv):
+        if a.startswith("--"):
+            k, eq, v = a[2:].partition("=")
+            out[k] = v if eq else True
+    return out
+
+
 class Options:
     def __init__(self, values=(), flags=(), removed=None, positional=0, prog=None):
         self.values, self.flags = frozenset(values), frozenset(flags)

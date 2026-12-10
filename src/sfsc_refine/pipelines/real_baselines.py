@@ -57,6 +57,7 @@ from pathlib import Path
 
 from sfsc_refine import config
 from sfsc_refine.fsc import wedge_average as fa                  # before any output redirection: it reconfigures stdout on import
+from sfsc_refine import naming
 from sfsc_refine.utils.errors import UserError, program
 
 
@@ -136,11 +137,12 @@ def run_eman2(name, out, halves, threads, iters, n_lim, data_root=None):
         if h not in halves:
             continue
         sel = idx if n_lim is None else idx[:n_lim]
-        hd = out / name / h / "eman2"
+        hd = naming.arm_dir(out, name, h, "eman2")
         if (hd / "final_R.npy").exists():
             print(f"[{name}/{h}/eman2] done before; skipped", flush=True)
             continue
-        d = out / name / h / "eman2_work"
+        naming.write_arm_config(hd, "sfsc-baselines-real", name, name, h, "eman2")   # what this arm is
+        d = naming.arm_dir(out, name, h, "eman2_work")
         d.mkdir(parents=True, exist_ok=True)
         t0 = time.time()
         print(f"[{name}/{h}/eman2] {len(sel)} particles, box {N}, start {time.strftime('%H:%M')}", flush=True)
@@ -352,11 +354,12 @@ def run_eman2_rc(name, out, halves, threads, iters, n_lim, sym=None, data_root=N
             continue
         sel = idx if n_lim is None else idx[:n_lim]
         tag = "eman2_rc" + ("" if sym is None else f"_{sym}")
-        hd = out / name / h / tag
+        hd = naming.arm_dir(out, name, h, tag)
         if (hd / "final_R.npy").exists():
             print(f"[{name}/{h}/{tag}] done before; skipped", flush=True)
             continue
-        d = out / name / h / f"{tag}_work"
+        naming.write_arm_config(hd, "sfsc-baselines-real", name, name, h, tag)   # what this arm is
+        d = naming.arm_dir(out, name, h, f"{tag}_work")
         d.mkdir(parents=True, exist_ok=True)
         t0 = time.time()
         print(f"[{name}/{h}/{tag}] {len(sel)} particles, box {N}, symmetry {sym or 'none'}, start {time.strftime('%H:%M')}", flush=True)
@@ -441,9 +444,11 @@ def run_relion(name, out, mpi, threads, n_lim, iters, gpu=None, import_from=None
     H = fca.halves(len(F))
     if n_lim is not None:
         H = {h: v[:n_lim] for h, v in H.items()}
-    if all((out / name / h / "relion" / "final_R.npy").exists() for h in H):
+    if all((naming.arm_dir(out, name, h, "relion") / "final_R.npy").exists() for h in H):
         print(f"[{name}/relion] done before; skipped", flush=True)
         return
+    for h in H:                                                 # what these arms are (both made by one RELION run)
+        naming.write_arm_config(naming.arm_dir(out, name, h, "relion"), "sfsc-baselines-real", name, name, h, "relion")
     d = out / name / "relion_work"
     (d / "parts").mkdir(parents=True, exist_ok=True)
     (d / "masks").mkdir(exist_ok=True)
@@ -561,7 +566,7 @@ def run_relion(name, out, mpi, threads, n_lim, iters, gpu=None, import_from=None
                    if model and "rlnCurrentResolution" in model[0] else None, code="relion_align.py functions (relion_refine 5.0), real_baselines.py",
                    inputs_sha256=digest, relion_random_seed=relion_seed(d / "run"), attempts=attempts,
                    imported_from=None if import_from is None else str(import_from))
-        save_half(out / name / h / "relion", np.array(R), np.array(T), Q, H[h], rec)
+        save_half(naming.arm_dir(out, name, h, "relion"), np.array(R), np.array(T), Q, H[h], rec)
     print(f"[{name}/relion] done in {(time.time() - t0) / 60:.1f} min", flush=True)
 
 
@@ -610,9 +615,12 @@ def run_relion_local(name, out, mpi, threads, n_lim, iters, prepare=False, impor
     H = fca.halves(len(F))
     if n_lim is not None:
         H = {h: v[:n_lim] for h, v in H.items()}
-    if all((out / name / h / "relion_local" / "final_R.npy").exists() for h in H):
+    if all((naming.arm_dir(out, name, h, "relion_local") / "final_R.npy").exists() for h in H):
         print(f"[{name}/relion_local] done before; skipped", flush=True)
         return
+    for h in H:                                                 # what these arms are (both made by one RELION run)
+        naming.write_arm_config(naming.arm_dir(out, name, h, "relion_local"), "sfsc-baselines-real", name, name, h,
+                                "relion_local")
     d = out / name / "relion_local_work"
     sel = np.concatenate([H["A"], H["B"]])
     cmd = (["mpirun", "-n", str(mpi), "relion_refine_mpi"] if mpi > 1 else ["relion_refine"]) + \
@@ -678,7 +686,7 @@ def run_relion_local(name, out, mpi, threads, n_lim, iters, prepare=False, impor
                    code="real_baselines.run_relion_local (relion_refine 5.0.1, local searches from the stored poses)",
                    relion_build=build, imported_from=str(imported), inputs_sha256=sha256(d / "SHA256SUMS"),
                    relion_random_seed=relion_seed(d / "run"))
-        save_half(out / name / h / "relion_local", np.array(R), np.array(T), Q, H[h], rec)
+        save_half(naming.arm_dir(out, name, h, "relion_local"), np.array(R), np.array(T), Q, H[h], rec)
     print(f"[{name}/relion_local] converted ({(time.time() - t0) / 60:.1f} min; RELION's final resolution "
           f"{model[0].get('rlnCurrentResolution') if model else '?'} A at {px} A per pixel)", flush=True)
 

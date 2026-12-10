@@ -31,6 +31,7 @@ import os
 import numpy as np
 
 from sfsc_refine.fsc import wedge_average as fa                  # before any output redirection: it reconfigures stdout on import
+from sfsc_refine import naming
 from sfsc_refine.utils.errors import UserError
 
 
@@ -38,13 +39,13 @@ def eman2_poses(src, c, h, k, n):
     """(R, tau) of EMAN2's iteration k for one half of protein c in the run folder src (n particles in the half): R as
     `pipelines.simulated_eman2.run_eman2` saves it, tau = t with the axes reversed (the fixed convention; module docstring)."""
     from sfsc_refine.eman2 import commands as eb
-    R, t = eb.poses_from(src / f"c{c}" / h / "eman2" / f"xf_{k:02d}.json", n)
+    R, t = eb.poses_from(naming.find_arm(src, f"c{c}", h, "eman2") / f"xf_{k:02d}.json", n)
     return np.asarray(R, dtype=np.float64), np.asarray(t, dtype=np.float64)[:, ::-1].copy()
 
 
 def relion_star(src, c, k):
     """RELION's data file of iteration k ('final': run_data.star) for protein c in the RELION run folder src."""
-    rf = json.load(open(src / f"c{c}" / "A" / "relion" / "record.json"))["relion_folder"]
+    rf = json.load(open(naming.find_arm(src, f"c{c}", "A", "relion") / "record.json"))["relion_folder"]
     return src / rf / "run" / ("run_data.star" if k == "final" else f"run_it{int(k):03d}_data.star")
 
 
@@ -86,7 +87,7 @@ def newest_choice(dataset, program, source, c):
     with all iterations scored and the protein's check passed (read by `pipelines.simulated`)."""
     from sfsc_refine.utils import paths as runs
     cand = []
-    for p in runs.glob_runs("Run_five-cluster-iter-fsc_*"):
+    for p in runs.runs_labelled("five-cluster-iter-fsc"):
         f = p / "iter_fsc.json"
         if not f.exists():
             continue
