@@ -66,8 +66,11 @@ machine, and how the student wants you to work. Details are in README.md and doc
   pipeline pair waited on it without end, S-211). Numbers unchanged.
 - Fixed 11 Dec (S-210): `relion.prepare` replaced subprocess.run for the whole process, so RELION arm config.json files it
   wrote have commit null (and a stray command.txt appeared in the package folder); run_relion now takes `launch`.
-- Planned, not done (the student agreed 10 Dec; tell each step before starting it): RELION through one helper without a
-  shell.
+- Done 11 Dec (phase 3 step 5): RELION through one helper without a shell (`relion.runner.RelionRunner`: argument lists,
+  each program's output in its own log, a failure names the command and shows the end of its log; settings relion_bin,
+  relion_mpi, both empty by default = PATH, no MPI, as before). The starting K and every Dynamic K check use one computation
+  (`kratchet.fsc_between_halves`; before, written twice). Same RELION arguments as before (CPU test with fake programs).
+- Next (planned 10 Dec): the final check, reproduction step 0 on the Windows GPU.
 - Chlamydomonas: the RELION 5 pipeline (docs/data.md, "Chlamydomonas") was run on the old machines to bin-2
   pseudo-subtomograms (box 144, 3.82 Å per voxel, five tomograms: tomo24, 34, 35, 37, 50). The full run of ours as an
   External job on them was in progress on the old machine on 10 Dec: pass 1, about 190 accepted steps per half after

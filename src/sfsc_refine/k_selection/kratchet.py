@@ -19,7 +19,9 @@ registration from the previous check's rotation instead of searching again. `Gpu
 while one waits for the other. While a half waits for the other at a check, `k_selection.pair.HalfPair.check` (the caller sets
 `pair`) stops it when the other half has stopped or its heartbeat is older than partner_timeout_min (15 min).
 RELION settings as in `relion.score`: relion_reconstruct --3d_rot --ctf; relion_postprocess with one soft sphere (radius 0.40 N,
-edge 0.08 N), --force_mask, corrected (phase-randomised) FSC. Particles: RELION's own particle files and the wedge / CTF volumes
+edge 0.08 N), --force_mask, corrected (phase-randomised) FSC. The programs run through `relion.runner.RelionRunner` (argument
+lists, no shell; settings relion_bin and relion_mpi; since 11 Dec 2026), and the starting K and every check use the one
+computation `fsc_between_halves`. Particles: RELION's own particle files and the wedge / CTF volumes
 and optics of the set's relion_work/particles.star. Poses are converted as in `relion.score.export` (R_frame = Q^T R, shifts about
 the half's mean).
 With `restart_best` each check also records the half's poses, K and first 0.143 crossing, so that
@@ -27,18 +29,19 @@ With `restart_best` each check also records the half's poses, K and first 0.143 
 
 Contents
   GpuTurn                           exclusive GPU turns of the two halves (flock on a file in the sync folder)
+  half_star, make_sphere            a half's RELION particle file at given poses; the soft sphere mask
+  fsc_between_halves                RELION's FSC between two halves (maps, registration, postprocess): starting K and checks
   read_fsc, k_from_fsc, first_crossing   RELION's postprocess FSC -> K, crossing position
   gold_k0                           starting K: the FSC between halves at both halves' start poses, computed once and cached
   KRatchet                          Dynamic K of one half (state / restore go into the optimiser's checkpoints)
 """
 import json
 import os
-import subprocess
 import time
 from pathlib import Path
 
 import numpy as np
-from sfsc_refine.utils.errors import CommandFailed, UserError
+from sfsc_refine.utils.errors import UserError
 
 K_MIN = 5
 COLS = ["rlnImageName", "rlnCtfImage", "rlnAngleRot", "rlnAngleTilt", "rlnAnglePsi", "rlnOriginXAngst", "rlnOriginYAngst",
@@ -84,21 +87,61 @@ class GpuTurn:
         self.fd = None
 
 
-def _run(cmd, cwd, logf):
-    with open(logf, "a") as lf:
-        r = subprocess.run(cmd, cwd=str(cwd), shell=True, stdout=lf, stderr=subprocess.STDOUT)
-    if r.returncode != 0:
-        raise CommandFailed(f"RELION command failed ({r.returncode}): {cmd} (log {logf})")
+def half_star(f, R, tau, idx, Q, W, rows, optics, px, center=True):
+    """A RELION particle file: poses (R, tau) of the particles idx (global positions) with RELION's own particle and CTF / wedge
+    files (relion_work W: its rows and optics); tau about its mean unless center=False (poses already registered,
+    relion.score.export); R_frame = Q^T R when Q is given."""
+    from sfsc_refine.relion import score as rs
+    R = np.asarray(R, dtype=np.float64)
+    t = np.asarray(tau, dtype=np.float64)
+    if center:
+        t = t - t.mean(0)
+    ii = np.asarray(idx)
+    Rf = R if Q is None else np.einsum("nji,njk->nik", Q[ii], R)
+    rel = rs.to_relion(Rf, t, px)
+    W = Path(W)
+    body = [(str(W / rows[int(i)][0]), str(W / rows[int(i)][1]), *(f"{x:.6f}" for x in r), "1") for i, r in zip(ii, rel)]
+    rs.write_star(f, optics, body, COLS)
 
 
-def _run_pair(cmds, cwd, logf):
-    """Two independent RELION commands at once (each single-threaded, the same commands and inputs as two _run calls one after the
-    other, so the same output files); both must succeed."""
-    with open(logf, "a") as lf:
-        ps = [subprocess.Popen(c, cwd=str(cwd), shell=True, stdout=lf, stderr=subprocess.STDOUT) for c in cmds]
-        rc = [q.wait() for q in ps]
-    if not all(r == 0 for r in rc):
-        raise CommandFailed(f"RELION commands failed ({rc}): {cmds} (log {logf})")
+def make_sphere(relion, N, px, work):
+    """work/sphere.mrc: relion_mask_create --denovo, a soft sphere of radius 0.40 N and edge 0.08 N (log mask.log)."""
+    relion.run(relion.sphere_args(N, 0.40 * N, 0.08 * N, px, "sphere.mrc"), work, "mask.log")
+
+
+def fsc_between_halves(work, A, B, W, rows, optics, px, Q, mask, relion, H_prev=None):
+    """RELION's corrected FSC between the halves A and B (dicts idx, R, tau): the one computation behind the starting K (gold_k0)
+    and every Dynamic K check (KRatchet). In folder `work`: both maps by relion_reconstruct (at once), B's map registered onto
+    A's (fsc.averages.register, full search; given H_prev, refined from that rotation), the move folded into B's poses
+    (relion.score.compose), B again, relion_postprocess of A and B' with `mask` (--force_mask), corrected curve; the maps are
+    deleted afterwards. Returns (j, f, the registration: H, H_deg, s, corr, K of the pair)."""
+    from sfsc_refine.fsc import averages as rsc
+    from sfsc_refine.relion import score as rs
+    work = Path(work)
+    for nm, H in (("A", A), ("B", B)):
+        half_star(work / f"{nm}.star", H["R"], H["tau"], H["idx"], Q, W, rows, optics, px)
+    relion.reconstruct_pair(("A", "B"), px, work)                  # at once
+    MA, MB = rs.to_odd(rs.read_map(work / "A.mrc")), rs.to_odd(rs.read_map(work / "B.mrc"))
+    Kr = rs.k_of_pair(MA, MB)
+    from sfsc_refine.geometry import fast_rotate as fast_rotate
+    from sfsc_refine.fsc import register as mt                    # puts freq_marching/ on the path
+    from sfsc_refine.fsc import volume as fm
+    with fast_rotate.patched(fm):                      # the same registration, its interpolation over threads (bit-identical)
+        if H_prev is None:                             # full rotation search
+            reg = rsc.register(MA, MB, Kr)
+        else:                                          # refined from the previous check's rotation (the halves drift slowly)
+            H, s_, corr, _, _ = mt.register_rigid(fm, MA, MB, Kr, np.asarray(H_prev))
+            reg = dict(H=np.asarray(H).tolist(), s=[float(x) for x in s_], corr=float(corr), H_deg=mt.angle_deg(H))
+    tB = np.asarray(B["tau"], dtype=np.float64)
+    R2, t2 = rs.compose(np.asarray(B["R"], dtype=np.float64), tB - tB.mean(0), reg["H"], reg["s"])
+    half_star(work / "Bm.star", R2, t2, B["idx"], Q, W, rows, optics, px, center=False)   # registered: not centred again
+    relion.reconstruct("Bm", px, work)
+    (work / "pp").mkdir(exist_ok=True)
+    relion.run(relion.postprocess_args("A.mrc", "Bm.mrc", mask, px, "pp/postprocess"), work, "pp.log")
+    j, f = read_fsc(work / "pp" / "postprocess.star")
+    for g in list(work.glob("*.mrc")) + list((work / "pp").glob("*.mrc")):
+        g.unlink()
+    return j, f, dict(H=reg["H"], H_deg=reg["H_deg"], s=reg["s"], corr=reg["corr"], K=int(Kr))
 
 
 def read_fsc(pp_star):
@@ -153,7 +196,6 @@ def gold_k0(cache, work, A, B, relion_work, Q, D, log=print):
                 raise RuntimeError(f"gold_k0: {cache} not written after {WAIT_S} s (lock {lock}, owner {owner})")
             time.sleep(5)
         return gold_k0(cache, work, A, B, relion_work, Q, D, log)
-    from sfsc_refine.fsc import averages as rsc
     from sfsc_refine.relion import score as rs
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
@@ -161,47 +203,14 @@ def gold_k0(cache, work, A, B, relion_work, Q, D, log=print):
     assert N == D - 1, (N, D)
     # RELION's own particle files and wedges (relion_work, as relion.score), so the conversion R_frame = Q^T R matches the
     # files (the pre-aligned set's files are stored rotated into the stored-pose frame)
-
-    def star(name, R, t, idx, center=True):
-        R, t = np.asarray(R, dtype=np.float64), np.asarray(t, dtype=np.float64)
-        if center:
-            t = t - t.mean(0)
-        ii = np.asarray(idx)
-        Rf = R if Q is None else np.einsum("nji,njk->nik", Q[ii], R)
-        rel = rs.to_relion(Rf, t, px)
-        body = [(str(Path(relion_work) / rows[int(i)][0]), str(Path(relion_work) / rows[int(i)][1]), *(f"{x:.6f}" for x in r), "1")
-                for i, r in zip(ii, rel)]
-        rs.write_star(work / f"{name}.star", optics, body, COLS)
-
-    def recon(name):
-        _run(f"relion_reconstruct --i {name}.star --o {name}.mrc --3d_rot --ctf --angpix {px} > {name}.log 2>&1", work, work / "relion.log")
+    from sfsc_refine.relion.runner import RelionRunner
+    relion = RelionRunner()
     t0 = time.time()
-    star("A", A["R"], A["tau"], A["idx"])
-    star("B", B["R"], B["tau"], B["idx"])
-    _run_pair([f"relion_reconstruct --i {nm}.star --o {nm}.mrc --3d_rot --ctf --angpix {px} > {nm}.log 2>&1" for nm in ("A", "B")],
-              work, work / "relion.log")                 # A and B at once
-    MA, MB = rs.to_odd(rs.read_map(work / "A.mrc")), rs.to_odd(rs.read_map(work / "B.mrc"))
-    Kr = rs.k_of_pair(MA, MB)
-    from sfsc_refine.geometry import fast_rotate as fast_rotate
-    from sfsc_refine.fsc import register as march_driver_trans  # noqa: F401  (puts freq_marching/ on the path)
-    from sfsc_refine.fsc import volume as fm_
-    with fast_rotate.patched(fm_):                       # the same registration, its interpolation over threads
-        reg = rsc.register(MA, MB, Kr)
-    tB = np.asarray(B["tau"], dtype=np.float64)
-    R2, t2 = rs.compose(np.asarray(B["R"], dtype=np.float64), tB - tB.mean(0), reg["H"], reg["s"])
-    star("Bm", R2, t2, B["idx"], center=False)
-    recon("Bm")
-    _run(f"relion_mask_create --denovo --box_size {N} --outer_radius {0.40 * N:.2f} --width_soft_edge {0.08 * N:.2f} --angpix {px} "
-         f"--o sphere.mrc > mask.log 2>&1", work, work / "relion.log")
-    (work / "pp").mkdir(exist_ok=True)
-    _run(f"relion_postprocess --i A.mrc --i2 Bm.mrc --mask sphere.mrc --force_mask --angpix {px} --o pp/postprocess > pp.log 2>&1",
-         work, work / "relion.log")
-    j, f = read_fsc(work / "pp" / "postprocess.star")
-    for g in list(work.glob("*.mrc")) + list((work / "pp").glob("*.mrc")):
-        g.unlink()
+    make_sphere(relion, N, px, work)                     # in work: deleted with the maps
+    j, f, reg = fsc_between_halves(work, A, B, relion_work, rows, optics, px, Q, "sphere.mrc", relion)
     K0, js = k_from_fsc(j, f, D, N)
     extra = dict(rule="A vs B at the start poses (static)", relion_shell=js, seconds=round(time.time() - t0, 1),
-                 register_B_onto_A=dict(H=reg["H"], H_deg=reg["H_deg"], s=reg["s"], corr=reg["corr"], K=int(Kr)))
+                 register_B_onto_A=reg)
     json.dump(dict(K0=K0, j=[int(x) for x in j], f=[float(x) for x in f], extra=extra), open(str(cache) + ".tmp", "w"))
     os.replace(str(cache) + ".tmp", cache)
     log(f"[dynamic K] K0 from RELION's FSC between halves at the start poses = {K0} (last RELION shell {js} of box {N}) [{time.time() - t0:.0f}s]")
@@ -238,10 +247,11 @@ class KRatchet:
         assert self.N == self.D - 1, (self.N, self.D)
         self.work.mkdir(parents=True, exist_ok=True)
         self.sync.mkdir(parents=True, exist_ok=True)
+        from sfsc_refine.relion.runner import RelionRunner
+        self.relion = RelionRunner()                           # RELION's programs, no shell (settings relion_bin, relion_mpi)
         self.sphere = self.work / "sphere.mrc"
         if not self.sphere.exists():
-            _run(f"relion_mask_create --denovo --box_size {self.N} --outer_radius {0.40 * self.N:.2f} --width_soft_edge {0.08 * self.N:.2f} "
-                 f"--angpix {self.px} --o sphere.mrc > mask.log 2>&1", self.work, self.work / "relion.log")
+            make_sphere(self.relion, self.N, self.px, self.work)
         self.K, self.seq, self.history = None, 0, []
         self.H_reg = None                                      # the last B-onto-A rotation
         self.Dacc = np.zeros((len(self.idx), 3))               # set by optimise.passes each pass (whole-voxel shifts so far)
@@ -284,43 +294,6 @@ class KRatchet:
 
     def due(self, k):
         return self.every > 0 and k > 0 and k % self.every == 0
-
-    # ------------------------------------------------------------------ RELION
-    def _star(self, f, R, tau, idx, center=True):
-        """A RELION particle file: poses (R, tau) of the particles idx (global positions), RELION's own files; tau about its mean
-        unless center=False (poses already registered, relion.score.export)."""
-        from sfsc_refine.relion import score as rs
-        R = np.asarray(R, dtype=np.float64)
-        t = np.asarray(tau, dtype=np.float64)
-        if center:
-            t = t - t.mean(0)
-        ii = np.asarray(idx)
-        Rf = R if self.Q is None else np.einsum("nji,njk->nik", self.Q[ii], R)
-        rel = rs.to_relion(Rf, t, self.px)
-        body = [(str(self.W / self.rows[int(i)][0]), str(self.W / self.rows[int(i)][1]), *(f"{x:.6f}" for x in r), "1")
-                for i, r in zip(ii, rel)]
-        rs.write_star(f, self.optics, body, COLS)
-
-    def _recon(self, d, name):
-        _run(f"relion_reconstruct --i {name}.star --o {name}.mrc --3d_rot --ctf --angpix {self.px} > {name}.log 2>&1", d, d / "relion.log")
-
-    def _recon_pair(self, d, a, b):
-        """The maps of two particle files at once (the same commands as _recon(a); _recon(b))."""
-        _run_pair([f"relion_reconstruct --i {nm}.star --o {nm}.mrc --3d_rot --ctf --angpix {self.px} > {nm}.log 2>&1" for nm in (a, b)],
-                  d, d / "relion.log")
-
-    def _post(self, d, a, b):
-        (d / "pp").mkdir(exist_ok=True)
-        _run(f"relion_postprocess --i {a}.mrc --i2 {b}.mrc --mask {self.sphere} --force_mask --angpix {self.px} --o pp/postprocess > pp.log 2>&1",
-             d, d / "relion.log")
-        out = read_fsc(d / "pp" / "postprocess.star")
-        for f in (d / "pp").glob("*.mrc"):
-            f.unlink()
-        return out
-
-    def _clean(self, d):
-        for f in d.glob("*.mrc"):
-            f.unlink()
 
     def k_gold(self, R, tau, d):
         """Post this half's poses; wait for the other half's (same seq, or its final poses); compute once (lock) or read."""
@@ -375,31 +348,12 @@ class KRatchet:
             time.sleep(5)
 
     def _gold_compute(self, A, B, d):
-        from sfsc_refine.fsc import averages as rsc
-        from sfsc_refine.relion import score as rs
-        # each half's star (RELION's own particle files)
-        for nm, H in (("A", A), ("B", B)):
-            self._star(d / f"{nm}.star", H["R"], H["tau"], H["idx"])
-        self._recon_pair(d, "A", "B")                    # at once
-        MA, MB = rs.to_odd(rs.read_map(d / "A.mrc")), rs.to_odd(rs.read_map(d / "B.mrc"))
-        Kr = rs.k_of_pair(MA, MB)
-        from sfsc_refine.geometry import fast_rotate as fast_rotate
-        from sfsc_refine.fsc import register as mt                # puts freq_marching/ on the path
-        from sfsc_refine.fsc import volume as fm
-        with fast_rotate.patched(fm):                  # the same registration, its interpolation over threads (bit-identical)
-            if self.H_reg is None:                     # the first check: fsc.averages.register (full rotation search)
-                reg = rsc.register(MA, MB, Kr)
-            else:                                      # later checks: refined from the previous check's rotation (the halves drift slowly)
-                H, s_, corr, _, _ = mt.register_rigid(fm, MA, MB, Kr, np.asarray(self.H_reg))
-                reg = dict(H=np.asarray(H).tolist(), s=[float(x) for x in s_], corr=float(corr), H_deg=mt.angle_deg(H))
+        """RELION's FSC between the halves at this check (fsc_between_halves in folder d; the registration refined from the last
+        check's rotation after the first)."""
+        j, f, reg = fsc_between_halves(d, A, B, self.W, self.rows, self.optics, self.px, self.Q, self.sphere, self.relion,
+                                       H_prev=self.H_reg)
         self.H_reg = reg["H"]
-        R2, t2 = rs.compose(np.asarray(B["R"], dtype=np.float64), np.asarray(B["tau"], dtype=np.float64) - np.asarray(B["tau"]).mean(0),
-                            reg["H"], reg["s"])
-        self._star(d / "Bm.star", R2, t2, B["idx"], center=False)      # registered: not centred again
-        self._recon(d, "Bm")
-        j, f = self._post(d, "A", "Bm")
-        self._clean(d)
-        return j, f, dict(register_B_onto_A=dict(H=reg["H"], H_deg=reg["H_deg"], s=reg["s"], corr=reg["corr"], K=int(Kr)))
+        return j, f, dict(register_B_onto_A=reg)
 
     # ------------------------------------------------------------------ one check
     def measure(self, R, tau_total):

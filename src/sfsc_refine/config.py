@@ -39,6 +39,7 @@ LOCAL_PATHS = {
     "eman2_bin": None,                                   # bin/ of the EMAN2 environment (its python and e2*.py)
     "pytom_bin": None,                                   # bin/ of the pytom-match-pick environment
     "relion5py_bin": None,                               # bin/ of the environment with RELION 5's Python tools
+    "relion_bin": None,                                  # folder of RELION's programs run here (relion.runner; unset: PATH)
     "chlamy_project": None,                              # the local RELION project folder of the Chlamydomonas set
     "datasets_file": None,                               # a JSON file of more data sets (the format of sfsc_refine/datasets.json)
 }
@@ -55,6 +56,7 @@ TEXT = {
     "ram_gb": None,                                      # GiB of host memory it may use (unset: the available memory)
     "cores": None,                                       # CPU cores it may use (unset: as detected)
     "partner_timeout_min": "15",                         # minutes without a heartbeat before a half stops (k_selection.pair)
+    "relion_mpi": None,                                  # MPI processes for relion_reconstruct in K checks (unset or 1: none)
     "day_folder": "{yyyy}-{Mon}-{dd}",                   # folder names (naming.py): the day folder of results/ and logs/,
     "run_folder": "Run_{label}_{yyyy}-{mm}-{dd}_{hour}",  # a run folder,
     "arm_folder": "{unit}/{half}/{method}",              # an arm folder inside a run

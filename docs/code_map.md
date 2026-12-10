@@ -112,6 +112,7 @@ those lines.
 | `sfsc_refine.relion.iterations` | `five_cluster_iter_fsc.py` | Per-iteration poses of EMAN2 and RELION runs on the simulated five-protein sets, and the record of the chosen start iteration |
 | `sfsc_refine.relion.pose_frames` | `tools/nested_pose_check.py` | Comparing the final rotations of runs on nested particle subsets, one global frame rotation removed |
 | `sfsc_refine.relion.prepare` | `relion_prepare.py` | Prepare a real-data RELION run for the RELION machine without running it |
+| `sfsc_refine.relion.runner` | (new, 11 Dec 2026) | RELION's programs without a shell (`RelionRunner`): relion_reconstruct, relion_mask_create, relion_postprocess as argument lists, each with its own log; a failure names the command and shows the end of its log; settings relion_bin, relion_mpi |
 | `sfsc_refine.relion.score` | `relion_score.py` | Standard FSC scoring of poses with RELION's own tools |
 
 ## `utils`
