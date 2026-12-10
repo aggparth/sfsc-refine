@@ -1,0 +1,282 @@
+{
+ "about": "Data sets known to the package (io.datasets reads this file; a settings file can add more with datasets_file). Paths: 'data:<rel>' is under the data setting, 'source_data:<rel>' under the source_data setting, else absolute. simulated: kind simulated (cluster/group folders of numbered .mrc, one shared wedge mask, poses in data_config.json) or groel (flat, a mask per particle, no poses); mirror_axis0: the particles are the mirror image of the truth on array axis 0 (io.datasets.truth_map). real: folder under the data setting with manifest.json, particle_<k>.mrc, one wedge mask and start_R.npy; save_relative_poses: pipelines.real_data also saves final_R_rel_aligned.npy (poses relative to start_R.npy); baseline_particles: how pipelines.real_baselines reads the particles ('as stored'; 'ribosome full size': the full-size ribosome files, Fourier-cropped, with their own masks; 'groel source': the GroEL source files; null: no baselines).",
+ "simulated": {
+  "40deg": {
+   "kind": "simulated",
+   "root": "source_data:subtomograms_40_degrees_Uniform/30/0.1",
+   "clusters": [0, 1, 2, 3, 4],
+   "groups": [0, 1],
+   "box": 91,
+   "mask": "shared",
+   "mask_file": "data:wedge_mask.mrc",
+   "truth_poses": true,
+   "mirror_axis0": false,
+   "notes": "group 0 = particles 0-99, group 1 = 100-199",
+   "mask_note": "the set's own wedge-mask.mrc reads back with axes 0 and 2 swapped under io.mrc.READ_mrc; the shared wedge_mask.mrc (= source_data 1000_Masks/00.mrc byte for byte) is used"
+  },
+  "10deg": {
+   "kind": "simulated",
+   "root": "source_data:subtomograms_10_degrees_Uniform/30/0.1",
+   "clusters": [0, 1, 2, 3, 4, 5, 6],
+   "groups": [0, 1, 2, 3, 4],
+   "box": 91,
+   "mask": "shared",
+   "mask_file": "data:wedge_mask.mrc",
+   "truth_poses": true,
+   "mirror_axis0": false,
+   "notes": "7 clusters, 5 groups of 100; group g holds particles g*100..g*100+99",
+   "mask_note": "the set's own wedge-mask.mrc is not used: it scores 0.435 power-inside / 0.870 low-power-outside against 0.886 / 1.000 for 1000_Masks/00.mrc; both read back with axes 0 and 2 swapped under READ_mrc and have identical volume fractions (0.3495), so only the power-spectrum test distinguishes them"
+  },
+  "cone10": {
+   "kind": "simulated",
+   "root": "data:subtomograms_10_degrees_cone_loc_0/30/0.1",
+   "clusters": [0, 1, 2, 3, 4],
+   "groups": [0, 1, 2, 3, 4],
+   "box": 91,
+   "mask": "shared",
+   "mask_file": "data:wedge_mask.mrc",
+   "truth_poses": true,
+   "mirror_axis0": true,
+   "notes": "cone simulation of 18 Oct 2026: angle_range 10, loc 0, SNR 0.1; 5 proteins (1FNT, 1BXR, 1QO1, 2GHO, 2IDB) x 5 groups of 100; spacing 4 (subtomogram_generation__op.json)",
+   "mask_note": "the set's own wedge-mask.mrc is the correct wedge with axes 0 and 2 swapped (as for 10deg and 40deg); the shared wedge_mask.mrc is used"
+  },
+  "cone10_loc10": {
+   "kind": "simulated",
+   "root": "data:subtomograms_10_degrees_cone_loc_10/30/0.1",
+   "clusters": [0, 1, 2, 3, 4],
+   "groups": [0, 1, 2, 3, 4],
+   "box": 91,
+   "mask": "shared",
+   "mask_file": "data:wedge_mask.mrc",
+   "truth_poses": true,
+   "mirror_axis0": true,
+   "notes": "cone simulation of 24 Oct 2026: angle_range 10, loc 10, SNR 0.1; 5 proteins x 5 groups of 100",
+   "note": "loc_proportion 10: shifts up to +-4.5 voxels per axis; in the 0-degree set the measured shift is (-loc0, loc1, loc2) + a constant, to 0.03-0.05 voxel"
+  },
+  "cone0_loc10": {
+   "kind": "simulated",
+   "root": "data:subtomograms_0_degrees_cone_loc_10/30/0.1",
+   "clusters": [0, 1, 2, 3, 4],
+   "groups": [0, 1, 2, 3, 4],
+   "box": 91,
+   "mask": "shared",
+   "mask_file": "data:wedge_mask.mrc",
+   "truth_poses": true,
+   "mirror_axis0": true,
+   "notes": "cone simulation of 24 Oct 2026: angle_range 0 (no rotation), loc 10, SNR 0.1; 5 proteins x 5 groups of 100"
+  },
+  "cone20_loc10": {
+   "kind": "simulated",
+   "root": "data:subtomograms_20_degrees_cone_loc_10/30/0.1",
+   "clusters": [0, 1, 2, 3, 4],
+   "groups": [0, 1, 2, 3, 4],
+   "box": 91,
+   "mask": "shared",
+   "mask_file": "data:wedge_mask.mrc",
+   "truth_poses": true,
+   "mirror_axis0": true,
+   "notes": "cone simulation of 24 Oct 2026: angle_range 20, loc 10, SNR 0.1; 5 proteins x 5 groups of 100",
+   "note": "the decoding of the stored angles and of the stored loc after un-rotating was checked on the data"
+  },
+  "cone20": {
+   "kind": "simulated",
+   "root": "data:subtomograms_20_degrees_cone_loc_0/30/0.1",
+   "clusters": [0, 1, 2, 3, 4],
+   "groups": [0, 1, 2, 3, 4],
+   "box": 91,
+   "mask": "shared",
+   "mask_file": "data:wedge_mask.mrc",
+   "truth_poses": true,
+   "mirror_axis0": true,
+   "notes": "cone simulation of 20 Oct 2026: angle_range 20, loc 0, SNR 0.1; 5 proteins x 5 groups of 100"
+  },
+  "cone40": {
+   "kind": "simulated",
+   "root": "data:subtomograms_40_degrees_cone_loc_0/30/0.1",
+   "clusters": [0, 1, 2, 3, 4],
+   "groups": [0, 1, 2, 3, 4],
+   "box": 91,
+   "mask": "shared",
+   "mask_file": "data:wedge_mask.mrc",
+   "truth_poses": true,
+   "mirror_axis0": true,
+   "notes": "cone simulation of 18 Oct 2026: angle_range 40, loc 0, SNR 0.1; 5 proteins x 5 groups of 100 (its wedge-mask.mrc as read fails the mask test, swapped 0-2 it equals 00.mrc: Run_cone-mask-check_2026-10-18_11am)"
+  },
+  "cone40_loc10": {
+   "kind": "simulated",
+   "root": "data:subtomograms_40_degrees_cone_loc_10/30/0.1",
+   "clusters": [0, 1, 2, 3, 4],
+   "groups": [0, 1, 2, 3, 4],
+   "box": 91,
+   "mask": "shared",
+   "mask_file": "data:wedge_mask.mrc",
+   "truth_poses": true,
+   "mirror_axis0": true,
+   "notes": "cone simulation of 24 Oct 2026: angle_range 40, loc 10, SNR 0.1; 5 proteins x 5 groups of 100"
+  },
+  "cone10_loc10_snr001": {
+   "kind": "simulated",
+   "root": "data:subtomograms_10_degrees_cone_loc_10/30/0.01",
+   "clusters": [0, 1, 2, 3, 4],
+   "groups": [0, 1, 2, 3, 4],
+   "box": 91,
+   "mask": "shared",
+   "mask_file": "data:wedge_mask.mrc",
+   "truth_poses": true,
+   "mirror_axis0": true,
+   "notes": "cone simulation: angle_range 10, loc 10, SNR 0.01; 5 proteins x 5 groups of 100",
+   "note": "separate simulation (own poses and shifts) of the same five proteins (truth maps identical to the 0.1 sets'); wedge voxels identical to the 0.1 sets' wedge-mask.mrc, so the shared mask is used; mirror and angle decoding assumed to be the 0.1 sets' (same generator): check with the true-pose test before using the truth"
+  },
+  "cone40_loc10_snr001": {
+   "kind": "simulated",
+   "root": "data:subtomograms_40_degrees_cone_loc_10/30/0.01",
+   "clusters": [0, 1, 2, 3, 4],
+   "groups": [0, 1, 2, 3, 4],
+   "box": 91,
+   "mask": "shared",
+   "mask_file": "data:wedge_mask.mrc",
+   "truth_poses": true,
+   "mirror_axis0": true,
+   "notes": "cone simulation: angle_range 40, loc 10, SNR 0.01; 5 proteins x 5 groups of 100",
+   "note": "as cone10_loc10_snr001"
+  },
+  "0deg_loc10": {
+   "kind": "simulated",
+   "root": "source_data:subtomograms_0_degrees_loc_10/30/0.1",
+   "clusters": [0, 1, 2, 3, 4],
+   "groups": [0, 1],
+   "box": 91,
+   "mask": "shared",
+   "mask_file": "data:wedge_mask.mrc",
+   "truth_poses": true,
+   "mirror_axis0": true,
+   "notes": "no rotation, shifts only (loc); 1FNT, 1BXR, 1QO1, 2GHO, 2IDB x 2 groups of 100",
+   "note": "the meaning of loc and of the angles was measured, not assumed; loc per component in [-4.55, 4.55]"
+  },
+  "20deg_loc10": {
+   "kind": "simulated",
+   "root": "source_data:subtomograms_20_degrees_loc_10/30/0.1",
+   "clusters": [0, 1, 2, 3, 4],
+   "groups": [0, 1],
+   "box": 91,
+   "mask": "shared",
+   "mask_file": "data:wedge_mask.mrc",
+   "truth_poses": true,
+   "mirror_axis0": true,
+   "notes": "rotations up to 20 deg and shifts (loc); 1FNT, 1BXR, 1QO1, 2GHO, 2IDB x 2 groups of 100",
+   "note": "as 0deg_loc10"
+  },
+  "groel": {
+   "kind": "groel",
+   "root": "source_data:GroEL",
+   "clusters": [0, 1],
+   "groups": [],
+   "box": 32,
+   "mask": "per_particle",
+   "truth_poses": false,
+   "mirror_axis0": false,
+   "notes": "label 0 = GroEL_ES (572), label 1 = GroEL (214); no ground-truth poses",
+   "note": "32^3: only 17 shells; label 0 = GroEL_ES (572, contaminated with GroEL: contamination.json), label 1 = GroEL (214)"
+  }
+ },
+ "real": {
+  "ribosome_unaligned": {
+   "folder": "ribosome_unaligned_bin2",
+   "start_poses": "identity (the tomogram frame)",
+   "save_relative_poses": false,
+   "baseline_particles": "as stored"
+  },
+  "ribosome_aligned": {
+   "folder": "ribosome_aligned_bin2",
+   "start_poses": "a stored alignment",
+   "save_relative_poses": true,
+   "baseline_particles": "ribosome full size"
+  },
+  "groel_label0": {
+   "folder": "groel_label0_prep",
+   "start_poses": "a stored alignment",
+   "save_relative_poses": true,
+   "baseline_particles": "groel source"
+  },
+  "groel_label1": {
+   "folder": "groel_label1_prep",
+   "start_poses": "a stored alignment",
+   "save_relative_poses": true,
+   "baseline_particles": "groel source"
+  },
+  "ribosome_aligned_full": {
+   "folder": "ribosome_aligned_full",
+   "start_poses": "a stored alignment",
+   "save_relative_poses": true,
+   "baseline_particles": null,
+   "note": "121^3 at 2.62 A; the baselines (pipelines.real_baselines) have no reader for it"
+  },
+  "ribosome_1400_n500": {
+   "folder": "ribosome_1400_n500",
+   "start_poses": "identity (the tomogram frame)",
+   "save_relative_poses": false,
+   "baseline_particles": "as stored",
+   "note": "the 1400 ribosomes, nested subsets, in original orientations"
+  },
+  "ribosome_1400_n1000": {
+   "folder": "ribosome_1400_n1000",
+   "start_poses": "identity (the tomogram frame)",
+   "save_relative_poses": false,
+   "baseline_particles": "as stored"
+  },
+  "ribosome_1400_n1400": {
+   "folder": "ribosome_1400_n1400",
+   "start_poses": "identity (the tomogram frame)",
+   "save_relative_poses": false,
+   "baseline_particles": "as stored"
+  },
+  "ribosome_aligned_flip2": {
+   "folder": "ribosome_aligned_bin2_flip2",
+   "start_poses": "a stored alignment",
+   "save_relative_poses": true,
+   "baseline_particles": "ribosome full size",
+   "baseline_flip_signs": true,
+   "note": "tomogram 2's inversion undone (data_prep.ribosome_flip)"
+  },
+  "ribosome_unaligned_flip2": {
+   "folder": "ribosome_unaligned_bin2_flip2",
+   "start_poses": "identity (the tomogram frame)",
+   "save_relative_poses": false,
+   "baseline_particles": "as stored",
+   "note": "unaligned 500, tomogram 2's inversion undone"
+  },
+  "ribosome_1400_n500_flip2": {
+   "folder": "ribosome_1400_n500_flip2",
+   "start_poses": "identity (the tomogram frame)",
+   "save_relative_poses": false,
+   "baseline_particles": "as stored",
+   "note": "1400 subsets, tomogram 2's inversion undone"
+  },
+  "ribosome_1400_n1000_flip2": {
+   "folder": "ribosome_1400_n1000_flip2",
+   "start_poses": "identity (the tomogram frame)",
+   "save_relative_poses": false,
+   "baseline_particles": "as stored"
+  },
+  "ribosome_1400_n1400_flip2": {
+   "folder": "ribosome_1400_n1400_flip2",
+   "start_poses": "identity (the tomogram frame)",
+   "save_relative_poses": false,
+   "baseline_particles": "as stored"
+  },
+  "apoferritin_free": {
+   "folder": "apoferritin_free_bin2",
+   "start_poses": "identity (the tomogram frame)",
+   "save_relative_poses": true,
+   "baseline_particles": "as stored",
+   "note": "EMPIAR-10171 free particles; start_R.npy is the identity, so final_R_rel_aligned.npy equals final_R.npy (written as before 10 Dec)"
+  },
+  "empiar11843_t00293": {
+   "folder": "empiar11843_t00293",
+   "start_poses": "identity (the tomogram frame)",
+   "save_relative_poses": true,
+   "baseline_particles": "as stored",
+   "note": "EMPIAR-11843, one tomogram; start_R.npy is the identity, so final_R_rel_aligned.npy equals final_R.npy (written as before 10 Dec)"
+  }
+ }
+}

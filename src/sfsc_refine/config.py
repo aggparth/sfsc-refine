@@ -40,6 +40,7 @@ LOCAL_PATHS = {
     "pytom_bin": None,                                   # bin/ of the pytom-match-pick environment
     "relion5py_bin": None,                               # bin/ of the environment with RELION 5's Python tools
     "chlamy_project": None,                              # the local RELION project folder of the Chlamydomonas set
+    "datasets_file": None,                               # a JSON file of more data sets (the format of sfsc_refine/datasets.json)
 }
 TEXT = {
     "relion_host": None,                                 # user@host of the RELION machine (ssh, key login)

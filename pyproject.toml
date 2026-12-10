@@ -57,7 +57,7 @@ sfsc-data-manifest = "sfsc_refine.data_prep.manifest:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-sfsc_refine = ["relion/scripts/*.sh"]
+sfsc_refine = ["relion/scripts/*.sh", "*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

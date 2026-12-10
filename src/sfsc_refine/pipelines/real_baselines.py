@@ -65,14 +65,18 @@ def frame(name, data_root=None):
     the one wedge, apix, manifest)."""
     from sfsc_refine.pipelines import real_data as ra
     from sfsc_refine.data_prep import checks as rdc
+    from sfsc_refine.io import datasets as ds
+    how = ds.REAL[name]["baseline_particles"]                    # io/datasets.json
+    if how is None:
+        raise SystemExit(f"{name}: the baselines have no reader for this set (io/datasets.json: baseline_particles null)")
     P, mask, Q, man = ra.load(name, data_root)
     apix = float(man["apix"])
-    if name in ("ribosome_unaligned", "ribosome_unaligned_flip2", "apoferritin_free") or name.startswith(("ribosome_1400_", "empiar11843_")):
+    if how == "as stored":
         # (all in the tomogram's frame with one wedge, identity start; the *_flip2 sets have tomogram 2's inversion undone in
         # their DATA files by data_prep.ribosome_flip, so nothing is applied here)
         F = P
         masks = None
-    elif name in ("ribosome_aligned", "ribosome_aligned_flip2"):   # flip2 = the same particles, tomogram 2's inversion undone
+    elif how == "ribosome full size":                            # the aligned ribosomes, from the full-size files
         from sfsc_refine.data_prep import ribosome as rp
         F, masks = [], []
         for k in man["particles"]:
@@ -81,12 +85,12 @@ def frame(name, data_root=None):
             s = M.shape[0] // 2 - 30
             masks.append(M[s:s + 61, s:s + 61, s:s + 61])
         F, masks = np.stack(F), np.stack(masks)
-        if name == "ribosome_aligned_flip2":     # sign rule of data_prep.ribosome_flip, in the stored frame (|xi| only)
+        if ds.REAL[name].get("baseline_flip_signs"):   # tomogram 2's inversion undone: data_prep.ribosome_flip's sign rule (|xi| only)
             from sfsc_refine.data_prep import ribosome_flip as rfp
             from sfsc_refine.utils import paths as runs
             signs = json.load(open(runs.RESULTS_HOME / man["flip"]["signs_run"] / "ctf_check.json"))["empirical_signs"]
             F = rfp.apply_flip(F, man["particles"], signs)
-    else:
+    elif how == "groel source":
         from sfsc_refine.data_prep import groel_mask as gmf
         from sfsc_refine.data_prep import groel as gp
         cfg = json.load(open(os.path.join(gmf.G_DIR, "data_config.json")))

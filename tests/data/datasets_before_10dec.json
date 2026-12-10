@@ -1,0 +1,343 @@
+{
+ "made_from": "io.datasets.SPECS and pipelines.real_data.SETS at 6316c20, with data=/DATA and source_data=/SOURCE",
+ "simulated": {
+  "40deg": {
+   "cls": "SimulatedSpec",
+   "root": "/SOURCE/subtomograms_40_degrees_Uniform/30/0.1",
+   "mask_path": "/DATA/wedge_mask.mrc",
+   "mirror": false,
+   "clusters": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "groups": [
+    0,
+    1
+   ],
+   "box": 91,
+   "mask_mode": "shared",
+   "truth": true,
+   "notes": "group 0 = particles 0-99, group 1 = 100-199"
+  },
+  "10deg": {
+   "cls": "SimulatedSpec",
+   "root": "/SOURCE/subtomograms_10_degrees_Uniform/30/0.1",
+   "mask_path": "/DATA/wedge_mask.mrc",
+   "mirror": false,
+   "clusters": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "groups": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "box": 91,
+   "mask_mode": "shared",
+   "truth": true,
+   "notes": "7 clusters, 5 groups of 100; group g holds particles g*100..g*100+99"
+  },
+  "cone10": {
+   "cls": "SimulatedSpec",
+   "root": "/DATA/subtomograms_10_degrees_cone_loc_0/30/0.1",
+   "mask_path": "/DATA/wedge_mask.mrc",
+   "mirror": true,
+   "clusters": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "groups": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "box": 91,
+   "mask_mode": "shared",
+   "truth": true,
+   "notes": "cone simulation of 18 Oct 2026: angle_range 10, loc 0, SNR 0.1; 5 proteins (1FNT, 1BXR, 1QO1, 2GHO, 2IDB) x 5 groups of 100; spacing 4 (subtomogram_generation__op.json)"
+  },
+  "cone10_loc10": {
+   "cls": "SimulatedSpec",
+   "root": "/DATA/subtomograms_10_degrees_cone_loc_10/30/0.1",
+   "mask_path": "/DATA/wedge_mask.mrc",
+   "mirror": true,
+   "clusters": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "groups": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "box": 91,
+   "mask_mode": "shared",
+   "truth": true,
+   "notes": "cone simulation of 24 Oct 2026: angle_range 10, loc 10, SNR 0.1; 5 proteins x 5 groups of 100"
+  },
+  "cone0_loc10": {
+   "cls": "SimulatedSpec",
+   "root": "/DATA/subtomograms_0_degrees_cone_loc_10/30/0.1",
+   "mask_path": "/DATA/wedge_mask.mrc",
+   "mirror": true,
+   "clusters": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "groups": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "box": 91,
+   "mask_mode": "shared",
+   "truth": true,
+   "notes": "cone simulation of 24 Oct 2026: angle_range 0 (no rotation), loc 10, SNR 0.1; 5 proteins x 5 groups of 100"
+  },
+  "cone20_loc10": {
+   "cls": "SimulatedSpec",
+   "root": "/DATA/subtomograms_20_degrees_cone_loc_10/30/0.1",
+   "mask_path": "/DATA/wedge_mask.mrc",
+   "mirror": true,
+   "clusters": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "groups": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "box": 91,
+   "mask_mode": "shared",
+   "truth": true,
+   "notes": "cone simulation of 24 Oct 2026: angle_range 20, loc 10, SNR 0.1; 5 proteins x 5 groups of 100"
+  },
+  "cone20": {
+   "cls": "SimulatedSpec",
+   "root": "/DATA/subtomograms_20_degrees_cone_loc_0/30/0.1",
+   "mask_path": "/DATA/wedge_mask.mrc",
+   "mirror": true,
+   "clusters": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "groups": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "box": 91,
+   "mask_mode": "shared",
+   "truth": true,
+   "notes": "cone simulation of 20 Oct 2026: angle_range 20, loc 0, SNR 0.1; 5 proteins x 5 groups of 100"
+  },
+  "cone40": {
+   "cls": "SimulatedSpec",
+   "root": "/DATA/subtomograms_40_degrees_cone_loc_0/30/0.1",
+   "mask_path": "/DATA/wedge_mask.mrc",
+   "mirror": true,
+   "clusters": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "groups": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "box": 91,
+   "mask_mode": "shared",
+   "truth": true,
+   "notes": "cone simulation of 18 Oct 2026: angle_range 40, loc 0, SNR 0.1; 5 proteins x 5 groups of 100 (its wedge-mask.mrc as read fails the mask test, swapped 0-2 it equals 00.mrc: Run_cone-mask-check_2026-10-18_11am)"
+  },
+  "cone40_loc10": {
+   "cls": "SimulatedSpec",
+   "root": "/DATA/subtomograms_40_degrees_cone_loc_10/30/0.1",
+   "mask_path": "/DATA/wedge_mask.mrc",
+   "mirror": true,
+   "clusters": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "groups": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "box": 91,
+   "mask_mode": "shared",
+   "truth": true,
+   "notes": "cone simulation of 24 Oct 2026: angle_range 40, loc 10, SNR 0.1; 5 proteins x 5 groups of 100"
+  },
+  "cone10_loc10_snr001": {
+   "cls": "SimulatedSpec",
+   "root": "/DATA/subtomograms_10_degrees_cone_loc_10/30/0.01",
+   "mask_path": "/DATA/wedge_mask.mrc",
+   "mirror": true,
+   "clusters": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "groups": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "box": 91,
+   "mask_mode": "shared",
+   "truth": true,
+   "notes": "cone simulation: angle_range 10, loc 10, SNR 0.01; 5 proteins x 5 groups of 100"
+  },
+  "cone40_loc10_snr001": {
+   "cls": "SimulatedSpec",
+   "root": "/DATA/subtomograms_40_degrees_cone_loc_10/30/0.01",
+   "mask_path": "/DATA/wedge_mask.mrc",
+   "mirror": true,
+   "clusters": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "groups": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "box": 91,
+   "mask_mode": "shared",
+   "truth": true,
+   "notes": "cone simulation: angle_range 40, loc 10, SNR 0.01; 5 proteins x 5 groups of 100"
+  },
+  "0deg_loc10": {
+   "cls": "SimulatedSpec",
+   "root": "/SOURCE/subtomograms_0_degrees_loc_10/30/0.1",
+   "mask_path": "/DATA/wedge_mask.mrc",
+   "mirror": true,
+   "clusters": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "groups": [
+    0,
+    1
+   ],
+   "box": 91,
+   "mask_mode": "shared",
+   "truth": true,
+   "notes": "no rotation, shifts only (loc); 1FNT, 1BXR, 1QO1, 2GHO, 2IDB x 2 groups of 100"
+  },
+  "20deg_loc10": {
+   "cls": "SimulatedSpec",
+   "root": "/SOURCE/subtomograms_20_degrees_loc_10/30/0.1",
+   "mask_path": "/DATA/wedge_mask.mrc",
+   "mirror": true,
+   "clusters": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "groups": [
+    0,
+    1
+   ],
+   "box": 91,
+   "mask_mode": "shared",
+   "truth": true,
+   "notes": "rotations up to 20 deg and shifts (loc); 1FNT, 1BXR, 1QO1, 2GHO, 2IDB x 2 groups of 100"
+  },
+  "groel": {
+   "cls": "GroELSpec",
+   "root": "/SOURCE/GroEL",
+   "mask_path": null,
+   "mirror": false,
+   "clusters": [
+    0,
+    1
+   ],
+   "groups": [],
+   "box": 32,
+   "mask_mode": "per_particle",
+   "truth": false,
+   "notes": "label 0 = GroEL_ES (572), label 1 = GroEL (214); no ground-truth poses"
+  }
+ },
+ "real_sets": {
+  "ribosome_unaligned": "/DATA/ribosome_unaligned_bin2",
+  "ribosome_aligned": "/DATA/ribosome_aligned_bin2",
+  "groel_label0": "/DATA/groel_label0_prep",
+  "groel_label1": "/DATA/groel_label1_prep",
+  "ribosome_aligned_full": "/DATA/ribosome_aligned_full",
+  "ribosome_1400_n500": "/DATA/ribosome_1400_n500",
+  "ribosome_1400_n1000": "/DATA/ribosome_1400_n1000",
+  "ribosome_1400_n1400": "/DATA/ribosome_1400_n1400",
+  "ribosome_aligned_flip2": "/DATA/ribosome_aligned_bin2_flip2",
+  "ribosome_unaligned_flip2": "/DATA/ribosome_unaligned_bin2_flip2",
+  "ribosome_1400_n500_flip2": "/DATA/ribosome_1400_n500_flip2",
+  "ribosome_1400_n1000_flip2": "/DATA/ribosome_1400_n1000_flip2",
+  "ribosome_1400_n1400_flip2": "/DATA/ribosome_1400_n1400_flip2",
+  "apoferritin_free": "/DATA/apoferritin_free_bin2",
+  "empiar11843_t00293": "/DATA/empiar11843_t00293"
+ },
+ "wedge_mask": "/DATA/wedge_mask.mrc"
+}

@@ -59,21 +59,9 @@ from sfsc_refine.objective import shell_sfsc as oc
 # the data setting (config/paths.local.ini or SFSC_DATA; default <repository>/DATA), read once at import; --data=DIR
 # overrides it for one run (load)
 DATA = config.get("data")
-SETS = dict(ribosome_unaligned=os.path.join(DATA, "ribosome_unaligned_bin2"),
-            ribosome_aligned=os.path.join(DATA, "ribosome_aligned_bin2"),
-            groel_label0=os.path.join(DATA, "groel_label0_prep"),
-            groel_label1=os.path.join(DATA, "groel_label1_prep"),
-            ribosome_aligned_full=os.path.join(DATA, "ribosome_aligned_full"),    # 121^3 at 2.62 A
-            ribosome_1400_n500=os.path.join(DATA, "ribosome_1400_n500"),           # the 1400 ribosomes, nested subsets
-            ribosome_1400_n1000=os.path.join(DATA, "ribosome_1400_n1000"),         # in original orientations
-            ribosome_1400_n1400=os.path.join(DATA, "ribosome_1400_n1400"),
-            ribosome_aligned_flip2=os.path.join(DATA, "ribosome_aligned_bin2_flip2"),   # tomogram 2's inversion undone
-            ribosome_unaligned_flip2=os.path.join(DATA, "ribosome_unaligned_bin2_flip2"),   # unaligned 500, same correction
-            ribosome_1400_n500_flip2=os.path.join(DATA, "ribosome_1400_n500_flip2"),       # 1400 subsets, same correction
-            ribosome_1400_n1000_flip2=os.path.join(DATA, "ribosome_1400_n1000_flip2"),
-            ribosome_1400_n1400_flip2=os.path.join(DATA, "ribosome_1400_n1400_flip2"),
-            apoferritin_free=os.path.join(DATA, "apoferritin_free_bin2"),          # EMPIAR-10171 free particles
-            empiar11843_t00293=os.path.join(DATA, "empiar11843_t00293"))     # EMPIAR-11843, one tomogram
+# the real data sets (io/datasets.json, "real"; the setting datasets_file adds more): name -> folder
+from sfsc_refine.io import datasets as _datasets                    # noqa: E402
+SETS = {name: os.path.join(DATA, e["folder"]) for name, e in _datasets.REAL.items()}
 STREAM = False   # True for --code=stream: the --code=gpu path with the streamed objective (objective.stream)
 FAST_VARIANT = dict(grad_fields="rotated", step_rule="grow", stop_rel=1e-6)   # switches of the objective (objective.gpu, stream)
 CAP = 3000
@@ -298,7 +286,7 @@ def main():
                 np.save(d / "start_R.npy", R0h)
                 if tau0 is not None:
                     np.save(d / "start_tau.npy", tau0)
-                if name not in ("ribosome_unaligned", "ribosome_unaligned_flip2") and not name.startswith("ribosome_1400_"):   # started from the stored alignment
+                if _datasets.REAL[name]["save_relative_poses"]:   # started from a stored alignment (io/datasets.json)
                     np.save(d / "final_R_rel_aligned.npy", np.einsum("nji,njk->nik", R0_all[sel], np.asarray(R)))
                 from sfsc_refine.geometry import wedge_masks as mm
                 info["half_angle_deg"] = mm.HALF_ANGLE_DEG

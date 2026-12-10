@@ -15,10 +15,14 @@ matter:
 `SPECS` also holds the cone simulations (5 clusters x 5 groups of 100, box 91^3, one shared wedge mask, with or without
 per-particle shifts) and the simulated sets with shifts only or rotations plus shifts.
 
+The sets are described in the package file datasets.json (its "about" entry gives the fields), not in code; the setting
+datasets_file adds a user's own file of the same format. `SPECS` is built from its simulated sets, `REAL` holds its real sets
+(pipelines.real_data.SETS, the start poses, what pipelines.real_baselines reads).
+
 A per-particle mask cannot be given to the optimiser as a single shared mask path, so `load` returns the masks themselves;
 with no ground-truth angles, the pose-recovery check available for the simulated sets is not available for GroEL.
 
-Provided: `DatasetSpec` with `SimulatedSpec` and `GroELSpec` (loading and ground-truth angles), `SPECS`, `get`,
+Provided: `DatasetSpec` with `SimulatedSpec` and `GroELSpec` (loading and ground-truth angles), `SPECS`, `REAL`, `get`, `read_sets`,
 `truth_map` (the true map as the particles see it), and the data folders
 `DATA_ROOT`, `PROJECT_DATA` and `WEDGE_MASK`. Running the module prints a one-line description of every spec.
 """
@@ -36,10 +40,8 @@ WEDGE_MASK = os.path.join(PROJECT_DATA, "wedge_mask.mrc")
 
 
 class DatasetSpec:
-    def __init__(self, name, root, clusters, groups, box, mask_mode,
-                 mask_path=None, has_gt_poses=True, default_gpu_batch=5,
-                 default_particles=100, default_B=25, default_angle_step=1.98,
-                 notes="", gt_mirror_axis0=False):
+    def __init__(self, name, root, clusters, groups, box, mask_mode, mask_path=None, has_gt_poses=True, notes="",
+                 gt_mirror_axis0=False):
         self.name = name
         self.root = root
         self.clusters = clusters
@@ -48,10 +50,6 @@ class DatasetSpec:
         self.mask_mode = mask_mode        # "shared" or "per_particle"
         self.mask_path = mask_path
         self.has_gt_poses = has_gt_poses
-        self.default_gpu_batch = default_gpu_batch
-        self.default_particles = default_particles
-        self.default_B = default_B
-        self.default_angle_step = default_angle_step
         self.notes = notes
         self.gt_mirror_axis0 = gt_mirror_axis0   # particles are the mirror image of the true map on array axis 0
 
@@ -145,159 +143,67 @@ class GroELSpec(DatasetSpec):
         return None     # data_config.json carries no model.angle for GroEL
 
 
-SPECS = {
-    "40deg": SimulatedSpec(
-        name="40deg",
-        root=f"{DATA_ROOT}/subtomograms_40_degrees_Uniform/30/0.1",
-        clusters=[0, 1, 2, 3, 4], groups=[0, 1], box=91,
-        mask_mode="shared",
-        # Not the set's own wedge-mask.mrc, which reads back with axes 0 and 2 swapped under io.mrc.READ_mrc.
-        mask_path=WEDGE_MASK,          # = DATA_ROOT/1000_Masks/00.mrc byte for byte
-        default_gpu_batch=5, default_particles=100,
-        default_B=25, default_angle_step=1.98,
-        notes="group 0 = particles 0-99, group 1 = 100-199"),
+FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "datasets.json")
+KINDS = {"simulated": SimulatedSpec, "groel": GroELSpec}
+FIELDS = dict(simulated=dict(required={"kind", "root", "clusters", "groups", "box", "mask", "truth_poses", "mirror_axis0"},
+                             optional={"mask_file", "notes", "mask_note", "note"}),
+              real=dict(required={"folder", "start_poses", "save_relative_poses", "baseline_particles"},
+                        optional={"baseline_flip_signs", "note"}))
+BASELINE_PARTICLES = ("as stored", "ribosome full size", "groel source", None)   # pipelines.real_baselines.frame
 
-    "10deg": SimulatedSpec(
-        name="10deg",
-        root=f"{DATA_ROOT}/subtomograms_10_degrees_Uniform/30/0.1",
-        clusters=[0, 1, 2, 3, 4, 5, 6], groups=[0, 1, 2, 3, 4], box=91,
-        mask_mode="shared",
-        # As for the 40-degree set, the set's own wedge-mask.mrc is not used: it scores 0.435 power-inside / 0.870
-        # low-power-outside against 0.886 / 1.000 for 1000_Masks/00.mrc. Both read back with axes 0 and 2 swapped
-        # under READ_mrc, and both have identical volume fractions (0.3495), so only the power-spectrum test
-        # distinguishes them.
-        mask_path=WEDGE_MASK,          # = DATA_ROOT/1000_Masks/00.mrc byte for byte
-        default_gpu_batch=5, default_particles=100,
-        default_B=25, default_angle_step=1.98,
-        notes="7 clusters, 5 groups of 100; group g holds particles g*100..g*100+99"),
 
-    "cone10": SimulatedSpec(
-        name="cone10",
-        root=f"{PROJECT_DATA}/subtomograms_10_degrees_cone_loc_0/30/0.1",
-        clusters=[0, 1, 2, 3, 4], groups=[0, 1, 2, 3, 4], box=91,
-        mask_mode="shared",
-        # The set's own wedge-mask.mrc is the correct wedge with axes 0 and 2 swapped (as for the 10deg and 40deg sets);
-        # the shared 00.mrc, kept as wedge_mask.mrc in the data folder, is used instead.
-        mask_path=WEDGE_MASK, gt_mirror_axis0=True,
-        default_gpu_batch=5, default_particles=100,
-        default_B=25, default_angle_step=1.98,
-        notes="cone simulation of 18 Oct 2026: angle_range 10, loc 0, SNR 0.1; 5 proteins (1FNT, 1BXR, 1QO1, 2GHO, 2IDB) "
-              "x 5 groups of 100; spacing 4 (subtomogram_generation__op.json)"),
+def resolve(ref):
+    """'data:<rel>' -> under the data setting, 'source_data:<rel>' -> under the source_data setting, else the path as given."""
+    for pre, base in (("source_data:", DATA_ROOT), ("data:", PROJECT_DATA)):
+        if ref.startswith(pre):
+            return os.path.join(base, ref[len(pre):])
+    return ref
 
-    # The cone sets with shifts: loc_proportion 10 (shifts up to +-4.5 voxels per axis), 5 proteins x 5 groups of 100.
-    # Mask and mirror as cone10; in the 0-degree set the measured shift is (-loc0, loc1, loc2) + a constant, to 0.03-0.05 voxel.
-    "cone10_loc10": SimulatedSpec(
-        name="cone10_loc10",
-        root=f"{PROJECT_DATA}/subtomograms_10_degrees_cone_loc_10/30/0.1",
-        clusters=[0, 1, 2, 3, 4], groups=[0, 1, 2, 3, 4], box=91,
-        mask_mode="shared", mask_path=WEDGE_MASK, gt_mirror_axis0=True,
-        default_gpu_batch=5, default_particles=100, default_B=25, default_angle_step=1.98,
-        notes="cone simulation of 24 Oct 2026: angle_range 10, loc 10, SNR 0.1; 5 proteins x 5 groups of 100"),
 
-    "cone0_loc10": SimulatedSpec(
-        name="cone0_loc10",
-        root=f"{PROJECT_DATA}/subtomograms_0_degrees_cone_loc_10/30/0.1",
-        clusters=[0, 1, 2, 3, 4], groups=[0, 1, 2, 3, 4], box=91,
-        mask_mode="shared", mask_path=WEDGE_MASK, gt_mirror_axis0=True,
-        default_gpu_batch=5, default_particles=100, default_B=25, default_angle_step=1.98,
-        notes="cone simulation of 24 Oct 2026: angle_range 0 (no rotation), loc 10, SNR 0.1; 5 proteins x 5 groups of 100"),
+def _check(src, kind, name, e):
+    f = FIELDS[kind]
+    missing, unknown = f["required"] - set(e), set(e) - f["required"] - f["optional"]
+    if missing or unknown:
+        raise SystemExit(f"{src}: {kind} data set {name!r}: " + (f"missing {sorted(missing)} " if missing else "")
+                         + (f"unknown {sorted(unknown)}" if unknown else ""))
+    if kind == "simulated" and e["kind"] not in KINDS:
+        raise SystemExit(f"{src}: data set {name!r}: kind {e['kind']!r}, one of {sorted(KINDS)}")
+    if kind == "real" and e["baseline_particles"] not in BASELINE_PARTICLES:
+        raise SystemExit(f"{src}: data set {name!r}: baseline_particles {e['baseline_particles']!r}, one of {BASELINE_PARTICLES}")
 
-    # The cone set with 20-degree rotations and shifts. Mask and mirror as the other loc 10 sets; the decoding of the stored
-    # angles and of the stored loc after un-rotating was checked on the data.
-    "cone20_loc10": SimulatedSpec(
-        name="cone20_loc10",
-        root=f"{PROJECT_DATA}/subtomograms_20_degrees_cone_loc_10/30/0.1",
-        clusters=[0, 1, 2, 3, 4], groups=[0, 1, 2, 3, 4], box=91,
-        mask_mode="shared", mask_path=WEDGE_MASK, gt_mirror_axis0=True,
-        default_gpu_batch=5, default_particles=100, default_B=25, default_angle_step=1.98,
-        notes="cone simulation of 24 Oct 2026: angle_range 20, loc 10, SNR 0.1; 5 proteins x 5 groups of 100"),
 
-    # The remaining cone sets. Mask, mirror and the decoding of the stored angles (and for cone40_loc10 the stored loc after
-    # un-rotating) were checked on the data.
-    "cone20": SimulatedSpec(
-        name="cone20",
-        root=f"{PROJECT_DATA}/subtomograms_20_degrees_cone_loc_0/30/0.1",
-        clusters=[0, 1, 2, 3, 4], groups=[0, 1, 2, 3, 4], box=91,
-        mask_mode="shared", mask_path=WEDGE_MASK, gt_mirror_axis0=True,
-        default_gpu_batch=5, default_particles=100, default_B=25, default_angle_step=1.98,
-        notes="cone simulation of 20 Oct 2026: angle_range 20, loc 0, SNR 0.1; 5 proteins x 5 groups of 100"),
+def read_sets(extra=None):
+    """{"simulated": {...}, "real": {...}}: the package's datasets.json and, when the setting datasets_file names one, that
+    file's sets (a name the package already has stops the run)."""
+    sets = json.load(open(FILE))
+    sources = [(FILE, sets)]
+    extra = config.get("datasets_file") if extra is None else extra
+    if extra:
+        more = json.load(open(extra))
+        have = set(sets["simulated"]) | set(sets["real"])
+        for kind in ("simulated", "real"):
+            dup = set(more.get(kind, {})) & have
+            if dup:
+                raise SystemExit(f"{extra}: data set name(s) the package already has: {sorted(dup)}")
+            sets[kind] = dict(sets[kind], **more.get(kind, {}))
+        sources.append((extra, more))
+    for src, d in sources:
+        for kind in ("simulated", "real"):
+            for name, e in d.get(kind, {}).items():
+                _check(src, kind, name, e)
+    return sets
 
-    "cone40": SimulatedSpec(
-        name="cone40",
-        root=f"{PROJECT_DATA}/subtomograms_40_degrees_cone_loc_0/30/0.1",
-        clusters=[0, 1, 2, 3, 4], groups=[0, 1, 2, 3, 4], box=91,
-        mask_mode="shared", mask_path=WEDGE_MASK, gt_mirror_axis0=True,
-        default_gpu_batch=5, default_particles=100, default_B=25, default_angle_step=1.98,
-        notes="cone simulation of 18 Oct 2026: angle_range 40, loc 0, SNR 0.1; 5 proteins x 5 groups of 100 "
-              "(its wedge-mask.mrc as read fails the mask test, swapped 0-2 it equals 00.mrc: Run_cone-mask-check_2026-10-18_11am)"),
 
-    "cone40_loc10": SimulatedSpec(
-        name="cone40_loc10",
-        root=f"{PROJECT_DATA}/subtomograms_40_degrees_cone_loc_10/30/0.1",
-        clusters=[0, 1, 2, 3, 4], groups=[0, 1, 2, 3, 4], box=91,
-        mask_mode="shared", mask_path=WEDGE_MASK, gt_mirror_axis0=True,
-        default_gpu_batch=5, default_particles=100, default_B=25, default_angle_step=1.98,
-        notes="cone simulation of 24 Oct 2026: angle_range 40, loc 10, SNR 0.1; 5 proteins x 5 groups of 100"),
+def spec_of(name, e):
+    return KINDS[e["kind"]](name=name, root=resolve(e["root"]), clusters=e["clusters"], groups=e["groups"], box=e["box"],
+                            mask_mode=e["mask"], mask_path=resolve(e["mask_file"]) if e.get("mask_file") else None,
+                            has_gt_poses=e["truth_poses"], notes=e.get("notes", ""), gt_mirror_axis0=e["mirror_axis0"])
 
-    # The SNR 0.01 versions: separate simulations (own poses and shifts) of the same five proteins (ground-truth maps identical to
-    # the 0.1 sets'); wedge voxels identical to the 0.1 sets' wedge-mask.mrc (header only differs), so the shared mask is used as
-    # for the 0.1 sets. Mirror and the decoding of the stored angles are assumed to be those of the 0.1 sets (same generator);
-    # check them with the true-pose test before using the truth.
-    "cone10_loc10_snr001": SimulatedSpec(
-        name="cone10_loc10_snr001",
-        root=f"{PROJECT_DATA}/subtomograms_10_degrees_cone_loc_10/30/0.01",
-        clusters=[0, 1, 2, 3, 4], groups=[0, 1, 2, 3, 4], box=91,
-        mask_mode="shared", mask_path=WEDGE_MASK, gt_mirror_axis0=True,
-        default_gpu_batch=5, default_particles=100, default_B=25, default_angle_step=1.98,
-        notes="cone simulation: angle_range 10, loc 10, SNR 0.01; 5 proteins x 5 groups of 100"),
 
-    "cone40_loc10_snr001": SimulatedSpec(
-        name="cone40_loc10_snr001",
-        root=f"{PROJECT_DATA}/subtomograms_40_degrees_cone_loc_10/30/0.01",
-        clusters=[0, 1, 2, 3, 4], groups=[0, 1, 2, 3, 4], box=91,
-        mask_mode="shared", mask_path=WEDGE_MASK, gt_mirror_axis0=True,
-        default_gpu_batch=5, default_particles=100, default_B=25, default_angle_step=1.98,
-        notes="cone simulation: angle_range 40, loc 10, SNR 0.01; 5 proteins x 5 groups of 100"),
-
-    # The shifted sets in the source data folder: shifts only (0 degrees) and rotations plus shifts (20 degrees). The meaning of
-    # loc and of the angles was measured, not assumed; loc per component in [-4.55, 4.55] (loc_proportion 10 of the 91 box,
-    # halved); 5 proteins x 2 groups of 100.
-    "0deg_loc10": SimulatedSpec(
-        name="0deg_loc10",
-        root=f"{DATA_ROOT}/subtomograms_0_degrees_loc_10/30/0.1",
-        clusters=[0, 1, 2, 3, 4], groups=[0, 1], box=91,
-        mask_mode="shared", mask_path=WEDGE_MASK, gt_mirror_axis0=True,
-        default_gpu_batch=5, default_particles=100, default_B=25, default_angle_step=1.98,
-        notes="no rotation, shifts only (loc); 1FNT, 1BXR, 1QO1, 2GHO, 2IDB x 2 groups of 100"),
-
-    "20deg_loc10": SimulatedSpec(
-        name="20deg_loc10",
-        root=f"{DATA_ROOT}/subtomograms_20_degrees_loc_10/30/0.1",
-        clusters=[0, 1, 2, 3, 4], groups=[0, 1], box=91,
-        mask_mode="shared", mask_path=WEDGE_MASK, gt_mirror_axis0=True,
-        default_gpu_batch=5, default_particles=100, default_B=25, default_angle_step=1.98,
-        notes="rotations up to 20 deg and shifts (loc); 1FNT, 1BXR, 1QO1, 2GHO, 2IDB x 2 groups of 100"),
-
-    "groel": GroELSpec(
-        name="groel",
-        root=f"{DATA_ROOT}/GroEL",
-        clusters=[0, 1], groups=[], box=32,
-        mask_mode="per_particle", mask_path=None,
-        has_gt_poses=False,
-        # 32^3 is ~23x fewer voxels than 91^3, so a much larger GPU batch fits.
-        default_gpu_batch=40, default_particles=200,
-        # Only 17 shells exist at 32^3, so the 91^3 default of B=25 is impossible
-        # (np.random.choice without replacement raises). 10 leaves real retry variation.
-        default_B=10,
-        # angle_step is a probe DISTANCE, and what matters is how far it moves the
-        # outermost voxel: r_max * theta. At 91^3 that is 45.5 * 0.03456 rad = 1.57
-        # voxels, which is the informative scale for the finite difference. At
-        # 32^3, r_max = 16, so the same 1.57-voxel displacement needs
-        # 1.57/16 = 0.0981 rad = 5.6 deg. Using 1.98 here would probe sub-voxel,
-        # where the finite difference is noise.
-        default_angle_step=5.6,
-        notes="label 0 = GroEL_ES (572), label 1 = GroEL (214); no ground-truth poses"),
-}
+_SETS = read_sets()
+SPECS = {name: spec_of(name, e) for name, e in _SETS["simulated"].items()}
+# the real data sets: name -> dict(folder under the data setting, start_poses, save_relative_poses, baseline_particles, ...)
+REAL = _SETS["real"]
 
 
 def truth_map(name, cluster):
