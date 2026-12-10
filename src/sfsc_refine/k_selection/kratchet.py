@@ -64,7 +64,11 @@ class GpuTurn:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(self.path, os.O_CREAT | os.O_RDWR)
         t0 = time.time()
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:                        # the other half holds it: say so (utils.progress shows "waiting")
+            self.log("[kr] waiting for the GPU turn")
+            fcntl.flock(fd, fcntl.LOCK_EX)
         self.fd = fd
         self.waited += time.time() - t0
         self.turns += 1
@@ -312,7 +316,7 @@ class KRatchet:
         np.savez(self.sync / f"{me}_{self.seq:04d}.tmp.npz", R=np.asarray(R), tau=tot, idx=self.idx)
         os.replace(self.sync / f"{me}_{self.seq:04d}.tmp.npz", self.sync / f"{me}_{self.seq:04d}.npz")
         res = self.sync / f"K_{self.seq:04d}.json"
-        t0 = time.time()
+        t0, said = time.time(), False
         while True:
             if res.exists():
                 r = json.load(open(res))
@@ -337,6 +341,9 @@ class KRatchet:
                 json.dump(dict(j=[int(x) for x in j], f=[float(x) for x in f], extra=extra, computed_by=me), open(str(res) + ".tmp", "w"))
                 os.replace(str(res) + ".tmp", res)
                 return j, f, dict(extra, computed_by=me)
+            if not said:                               # once per check (utils.progress shows "waiting")
+                self.log(f"[kr] check {self.seq}: waiting for half {other}")
+                said = True
             wait = WAIT_S * (3 if self.turn is not None else 1)   # with GPU turns: the other half's whole turn
             if time.time() - t0 > wait:
                 raise RuntimeError(f"Dynamic K: no poses of half {other} for check {self.seq} after {wait} s")

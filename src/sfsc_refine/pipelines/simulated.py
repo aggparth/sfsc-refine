@@ -152,8 +152,10 @@ def main():
     method = method + "_gpu"
     from sfsc_refine.pipelines import real_data as ra                     # before the output redirection (it reconfigures stdout on import)
     fast_variant = dict(ra.FAST_VARIANT)
-    with open(logs / f"five-cluster-from-start_{method}_c{'-'.join(map(str, clusters))}_{'-'.join(want)}.log", "a", encoding="utf-8") as lf:
-        tee = B._Tee(lf, sys.__stdout__)
+    from sfsc_refine.utils import progress                     # progress.log, progress/<arm>.json, README.md and figures
+    with open(logs / f"five-cluster-from-start_{method}_c{'-'.join(map(str, clusters))}_{'-'.join(want)}.log", "a", encoding="utf-8") as lf, \
+            progress.Tracker(logs, run_dir=out, cap=cap, stop_rel=fast_variant["stop_rel"]) as prog:
+        tee = B._Tee(lf, sys.__stdout__, prog)
         with contextlib.redirect_stdout(tee), contextlib.redirect_stderr(tee):
             for c in clusters:
                 P, mask, ids = fca.load_cluster(c, dataset=dataset)
@@ -209,7 +211,7 @@ def main():
                              ids=[ids[i] for i in sel], wall_minutes=(time.time() - t0) / 60, shared_machine=True, **info)
                     oc.dump(d / "record.json", r)
                     fca.collect(out)
-                    print(f"[{key}] done in {r['wall_minutes']:.1f} min: K {info['K']}, accepted {info['accepted']}, passes {len(info['passes'])}"
+                    print(f"[{key}] done in {r['wall_minutes']:.1f} min: K {info['K_end']} (from K0 {info['K']}), accepted {info['accepted']}, passes {len(info['passes'])}"
                           + (", HIT THE CAP" if info["hit_cap"] else ""), flush=True)
                     import cupy as cp
                     cp.get_default_memory_pool().free_all_blocks()

@@ -196,19 +196,23 @@ def child(a):
     """--_child h: one half of a Dynamic-K run (started by the parent below); result in <o>/half<h>/result.npz + result.json."""
     out, h = a["o"], int(a["_child"])
     logf = open(os.path.join(out, f"run_half{h}.out"), "a")
+    from sfsc_refine.utils import progress                     # <o>/progress.log, <o>/progress/half_<h>.json, README.md, figures
+    prog = progress.Tracker(out, run_dir=out, arm=f"half {h}", cap=int(a.get("cap", 3000)), stop_rel=FAST_VARIANT["stop_rel"])
 
     def log(*m):
         s = " ".join(str(x) for x in m)
         s = s if s.startswith(f"[half {h}]") else f"[half {h}] " + s
         print(s, flush=True)
         logf.write(s + "\n"); logf.flush()
-    k0 = json.load(open(os.path.join(out, "k0.json")))
-    sel, R, tau, info = run_one_half(a, out, h, int(k0["K0"]), k0, settings(a), log)
-    d = os.path.join(out, f"half{h}")
-    np.savez(os.path.join(d, "result.tmp.npz"), sel=sel, R=np.asarray(R), tau=np.asarray(tau))
-    os.replace(os.path.join(d, "result.tmp.npz"), os.path.join(d, "result.npz"))
-    json.dump(info, open(os.path.join(d, "result.json"), "w"), indent=1, default=str)
-    log("[done]")
+        prog.line(s)
+    with prog:
+        k0 = json.load(open(os.path.join(out, "k0.json")))
+        sel, R, tau, info = run_one_half(a, out, h, int(k0["K0"]), k0, settings(a), log)
+        d = os.path.join(out, f"half{h}")
+        np.savez(os.path.join(d, "result.tmp.npz"), sel=sel, R=np.asarray(R), tau=np.asarray(tau))
+        os.replace(os.path.join(d, "result.tmp.npz"), os.path.join(d, "result.npz"))
+        json.dump(info, open(os.path.join(d, "result.json"), "w"), indent=1, default=str)
+        log("[done]")
 
 
 def run_children(a, out, log):
@@ -220,7 +224,20 @@ def run_children(a, out, log):
                                     start_new_session=True)     # its own process group: stopped as a group, nothing else touched
         log(f"[parent] half {h}: process {procs[h].pid}")
     rc = {}
+    seen, said, looked = {}, 0.0, 0.0
     while len(rc) < 2:
+        if time.time() - looked >= 60:                         # each half's state into run.out (RELION's GUI shows it): when
+            looked = time.time()                               # a half's status changes, else every 10 min
+            try:
+                from sfsc_refine.utils import progress
+                arms = {d["key"]: d for d in progress.load(out) if d.get("live")}
+                st = {k: d["status"] for k, d in arms.items()}
+                if arms and (st != seen or time.time() - said >= 600):
+                    log(f"[progress {time.strftime('%H:%M')}] " + "; ".join(f"{k}: {progress.status_text(d)}" for k, d in sorted(arms.items())))
+                    seen, said = st, time.time()
+            except Exception as e:                             # noqa: BLE001 (the summary never stops the job)
+                log(f"[progress] summary not written, and not tried again: {e!r}")
+                looked = float("inf")
         for h, p in procs.items():
             if h not in rc and p.poll() is not None:
                 rc[h] = p.returncode

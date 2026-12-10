@@ -225,8 +225,10 @@ def main():
                    k0=args.get("k0", "rule"))                   # rule: the ratchet's own between-halves check at the start poses;
     assert kr_args["k0"] in ("rule", "ab"), "--k0=rule|ab"       # ab: kratchet.gold_k0 at both halves' starts, cached
     assert n_half is None or scratch is not None, "--n is for smoke tests only"
-    with open(logs / f"real-align_{name}_{'-'.join(want)}.log", "a", encoding="utf-8") as lf:
-        tee = B._Tee(lf, sys.__stdout__)
+    from sfsc_refine.utils import progress                     # progress.log, progress/<arm>.json, README.md and figures
+    with open(logs / f"real-align_{name}_{'-'.join(want)}.log", "a", encoding="utf-8") as lf, \
+            progress.Tracker(logs, run_dir=out, cap=cap, stop_rel=FAST_VARIANT["stop_rel"]) as prog:
+        tee = B._Tee(lf, sys.__stdout__, prog)
         with contextlib.redirect_stdout(tee), contextlib.redirect_stderr(tee):
             P, mask, R0_all, man = load(name, args.get("data"))
             for h, idx in fca.halves(len(P)).items():
@@ -291,7 +293,7 @@ def main():
                 r = dict(cluster=0, half=h, method=folder, dataset=name, n=len(sel), particle_index_within_cluster=sel.tolist(),
                          ids=[man["particles"][i] for i in sel], wall_minutes=(time.time() - t0) / 60, shared_machine=True, **info)
                 oc.dump(d / "record.json", r)
-                print(f"[{key}] done in {r['wall_minutes']:.1f} min: K {info['K']}, accepted {info['accepted']}, passes {len(info['passes']) or 'none (one run)'}"
+                print(f"[{key}] done in {r['wall_minutes']:.1f} min: K {info['K_end']} (from K0 {info['K']}), accepted {info['accepted']}, passes {len(info['passes']) or 'none (one run)'}"
                       + (", HIT THE CAP" if info["hit_cap"] else ""), flush=True)
                 import cupy as cp
                 cp.get_default_memory_pool().free_all_blocks()
