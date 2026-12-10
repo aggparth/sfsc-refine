@@ -192,7 +192,7 @@ class StreamRotator:
         if self.m_cache and self.cache is None:          # the cache, once, at the first rotation
             self.cache = cp.empty((self.m_cache,) + (2 * self.D,) * 3, dtype=cp.float64)
             self.have = np.zeros(self.m_cache, dtype=bool)
-            print(f"[stream] coefficient cache (M59): {self.m_cache} of {self.n} particles, "
+            print(f"[stream] coefficient cache (setting stream_cache_gb): {self.m_cache} of {self.n} particles, "
                   f"{self.cache.nbytes / 2 ** 30:.2f} GiB", flush=True)
         for j, i in enumerate(range(s0, s1)):
             if self.coef is not None:

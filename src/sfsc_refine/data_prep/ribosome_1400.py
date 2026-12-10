@@ -28,7 +28,7 @@ import time
 import numpy as np
 from sfsc_refine import config
 
-D14 = config.get("ribosome_1400_source")
+SOURCE_1400 = config.get("ribosome_1400_source")
 SEED = 20261108
 SIZES = (500, 1000, 1400)
 
@@ -58,7 +58,7 @@ def main():
     data_root = config.get("data") if not scratch else str(out)
     t0 = time.time()
     # the wedge: the set's own file against the analytic wedge of the unaligned set, at 192^3
-    Wf = rdc.read_mrc(f"{D14}/wedge_mask.mrc") >= 0.5
+    Wf = rdc.read_mrc(f"{SOURCE_1400}/wedge_mask.mrc") >= 0.5
     g = rp.grid(192)
     rad = np.sqrt((g ** 2).sum(0))
     inside = rad <= 192 / 2 - 2
@@ -68,17 +68,17 @@ def main():
     res = dict(wedge_iou_file_vs_analytic_192=round(iou, 4))
     print(f"wedge_mask.mrc against the analytic +-60 deg wedge about axis 1 (192^3, inside the sphere): IoU {iou:.4f}", flush=True)
     assert iou >= 0.95, "the 1400 set's wedge differs from ribosome_unaligned's; not prepared"
-    files = sorted(os.listdir(f"{D14}/top_1400_particles_mrc"))[:n_lim]
+    files = sorted(os.listdir(f"{SOURCE_1400}/top_1400_particles_mrc"))[:n_lim]
     ranks = [int(rdc.num(f)) for f in files]
     allg = os.path.join(data_root, "ribosome_1400_bin2")
     os.makedirs(allg, exist_ok=True)
     for f, k in zip(files, ranks):
-        v = rp.fourier_crop(rdc.read_mrc(f"{D14}/top_1400_particles_mrc/{f}"), 96)
+        v = rp.fourier_crop(rdc.read_mrc(f"{SOURCE_1400}/top_1400_particles_mrc/{f}"), 96)
         v = v[48 - 30:48 + 31, 48 - 30:48 + 31, 48 - 30:48 + 31]
         rdc.write_mrc(os.path.join(allg, f"particle_{k}.mrc"), rp.normalise(v), rp.APIX)
     perm = np.random.default_rng(SEED).permutation(len(ranks))
     order = [ranks[i] for i in perm]
-    json.dump(dict(source=f"{D14}/top_1400_particles_mrc", particles=ranks, D=rp.D, apix=rp.APIX, binning="Fourier crop 192 -> 96, central 61^3",
+    json.dump(dict(source=f"{SOURCE_1400}/top_1400_particles_mrc", particles=ranks, D=rp.D, apix=rp.APIX, binning="Fourier crop 192 -> 96, central 61^3",
                    permutation_seed=SEED, permutation=order), open(os.path.join(allg, "manifest.json"), "w"), indent=1)
     sizes = [n for n in SIZES if n <= len(ranks)] or [len(ranks)]
     for n in sizes:
@@ -88,7 +88,7 @@ def main():
         for k in sub:
             shutil.copyfile(os.path.join(allg, f"particle_{k}.mrc"), os.path.join(d, f"particle_{k}.mrc"))
         np.save(os.path.join(d, "start_R.npy"), np.tile(np.eye(3), (n, 1, 1)))
-        json.dump(dict(source=f"{D14}/top_1400_particles_mrc", particles=sub, D=rp.D, apix=rp.APIX, mask="../ribosome_bin2_wedge_mask_61.mrc",
+        json.dump(dict(source=f"{SOURCE_1400}/top_1400_particles_mrc", particles=sub, D=rp.D, apix=rp.APIX, mask="../ribosome_bin2_wedge_mask_61.mrc",
                        start="identity", binning="Fourier crop 192 -> 96, central 61^3",
                        subset=f"the first {n} of the seeded permutation (seed {SEED}); halves by position parity"),
                   open(os.path.join(d, "manifest.json"), "w"), indent=1)

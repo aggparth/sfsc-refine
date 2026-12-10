@@ -484,7 +484,7 @@ def remote(out, phase, start):
                                 f"relion_postprocess --i maps{last}/{m}_A.mrc --i2 maps{last}/{m}_B.mrc --mask masks_pp/{mk}.mrc --force_mask "
                                 f"--angpix {info['px']} --interpolate --o pp/{m}_{mk}/postprocess > pp/{m}_{mk}/log.txt 2>&1")
     par = 8                                                           # at most 8 single-thread processes at once (of 48 cores)
-    lines = ["#!/bin/bash", f"# relion_score.py {phase} ({out.name}); written {time.strftime('%Y-%m-%d %H:%M')}; at most {par} at once, nice 10;",
+    lines = ["#!/bin/bash", f"# sfsc-relion-score {phase} ({out.name}); written {time.strftime('%Y-%m-%d %H:%M')}; at most {par} at once, nice 10;",
              f"# watchdog: stop if MemAvailable < 80 GB. Starts when the 1-min load average is at most {CORE_LIMIT - par} (16 Nov; before: waited",
              f"# for the corrected-set RELION run), so that this script's {par} processes keep the machine within {CORE_LIMIT} busy cores.",
              f"source {ENV}", f"cd ~/{rdir}", f"while [ $(awk '{{print int($1 + 0.999)}}' /proc/loadavg) -gt {CORE_LIMIT - par} ]; do sleep 60; done",

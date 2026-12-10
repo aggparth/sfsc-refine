@@ -128,13 +128,14 @@ def main():
     if "--init" in sys.argv:
         out, _ = oc.run_folder("five-cluster-align")
         oc.write_provenance(str(out), prov_files,
-                            dict(dataset=dataset, methods=list(METHOD.values()), cap_default=CAP, s164=True,
+                            dict(dataset=dataset, methods=list(METHOD.values()), cap_default=CAP, simulated_run=True,
                                  halves="A = even index within the protein, B = odd; each aligned separately from the chosen iteration's poses"))
         print(f"RUN={out.name}", flush=True)
         return
     out, logs = runs.RESULTS_HOME / args["resume"], runs.LOGS_HOME / args["resume"]
-    assert (out / "provenance.json").exists() and json.load(open(out / "provenance.json")).get("context", {}).get("s164"), \
-        f"{out}: not a run made by five_cluster_from_start.py --init"
+    ctx = json.load(open(out / "provenance.json")).get("context", {}) if (out / "provenance.json").exists() else {}
+    if not (ctx.get("simulated_run") or ctx.get("s164")):      # s164: the same mark in runs made before 10 Dec
+        raise SystemExit(f"{out}: not a run made by sfsc-simulated --init")
     logs.mkdir(parents=True, exist_ok=True)
     start, source = args["start"], args.get("source")
     assert start == "identity" or source, "--source=RUN is needed for --start=eman2|relion|global"
