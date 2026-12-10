@@ -81,7 +81,7 @@ def test_machine_parsers():
     assert len(mc.visible(g, {})) == 2
     tot, av = mc.parse_meminfo("MemTotal:       65536000 kB\nMemFree:  1000 kB\nMemAvailable:   32768000 kB\n")
     assert (round(tot, 3), round(av, 3)) == (62.5, 31.25)
-    assert mc.is_wsl("Linux version 5.15.167.4-microsoft-standard-WSL2") and not mc.is_wsl("Linux version 6.8.0-149-generic")
+    assert mc.is_wsl("Linux version 5.15.0-microsoft-standard-WSL2") and not mc.is_wsl("Linux version 6.8.0-149-generic")
 
 
 def test_cgroup_files(tmp_path):
@@ -101,7 +101,7 @@ def test_detect_runs_here():
 
 
 def test_detect_without_nvidia_smi_on_wsl2_aarch64(monkeypatch):
-    texts = {"/proc/version": "Linux version 5.15.167.4-microsoft-standard-WSL2", "/proc/meminfo": "MemTotal: 8388608 kB\n"}
+    texts = {"/proc/version": "Linux version 5.15.0-microsoft-standard-WSL2", "/proc/meminfo": "MemTotal: 8388608 kB\n"}
     monkeypatch.setattr(mc, "_read", lambda f: texts.get(str(f), ""))
     monkeypatch.setattr(mc, "find_nvidia_smi", lambda: None)
     monkeypatch.setattr(mc.platform, "machine", lambda: "aarch64")
