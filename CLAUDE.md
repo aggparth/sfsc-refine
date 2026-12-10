@@ -23,12 +23,24 @@ machine, and how the student wants you to work. Details are in README.md and doc
 ## 2. Where things stand (10 Dec 2026)
 
 - Package: installable (`pip install -e .`), 21 command-line programs (README "Usage").
-- Tests (10 Dec): the 51 CPU tests pass on the development machine and on a second one; the 7 GPU tests pass on an NVIDIA
-  RTX 4070 SUPER under WSL2. Run the CPU tests in their default mode (relative 1e-12); `SFSC_GOLDEN_EXACT=1` (bit for bit)
-  holds only on the machine where the stored values were made.
-- Not yet done: a numerical comparison of the package's GPU code with runs of the research code (tests/gpu/gpu_cases.py is
-  the unused start of one); the GPU code was checked statement by statement when moved, and tests/gpu checks it against an
-  independent NumPy evaluation and finite differences.
+- Tests (10 Dec, evening): the 244 CPU tests (pytest count) pass on the development machine; the 14 GPU tests pass on an
+  NVIDIA RTX 4070 SUPER under WSL2, among them reference trajectories (within 1e-12 of the stored ones on that GPU model)
+  and the memory model against measured peaks. Run the CPU tests in their default mode (relative 1e-12);
+  `SFSC_GOLDEN_EXACT=1` (bit for bit) holds only on the machine where the stored values were made.
+- Package against the research code (10 Dec): the package's runs of two research commands (unaligned ribosome; simulated
+  10 degree cone) followed the research runs (first steps within 1e-13 relative); the record stays with the research
+  repository. The GPU code is also checked against an independent NumPy evaluation and finite differences (tests/gpu).
+- New since the first published version: the machine profile and planner (`sfsc-plan`; advisory: runs write plan.json and
+  keep their own settings); the memory model calibrated on the RTX 4070 SUPER (src/sfsc_refine/memory_calibration.json; on
+  another GPU run tests/gpu/calibrate_memory.py first); progress files and `sfsc-watch`; one name per term (`--start`,
+  `--starting-k`, `--dynamic-k-every`; External job labels `--starting_k`, `--dynamic_k_every`; old spellings still work;
+  arm folders sfsc_<tag>); the CPU path and the experiment options the final method does not use removed.
+- Fixed on 10 Dec: with `--code=stream` (real-data and simulated pipelines) a rise of K inside a pass took effect only from
+  the next pass. The External job was never affected (it had its own fix), so the Chlamydomonas runs are not affected.
+- Planned, not done (the student agreed 10 Dec; tell each step before starting it): settings carried by the objective
+  instead of module-wide switches; one objective core for the gpu and stream code; the planner choosing how to run by
+  default (`--code=auto`); a half stopping within 15 min when its partner has died; RELION through one helper without a
+  shell.
 - Chlamydomonas: the RELION 5 pipeline (docs/data.md, "Chlamydomonas") was run on the old machines to bin-2
   pseudo-subtomograms (box 144, 3.82 Å per voxel, five tomograms: tomo24, 34, 35, 37, 50). The full run of ours as an
   External job on them was in progress on the old machine on 10 Dec: pass 1, about 190 accepted steps per half after
