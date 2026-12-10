@@ -432,7 +432,8 @@ def relion_overrides(spec):
     return out
 
 
-def run_relion(name, out, mpi, threads, n_lim, iters, gpu=None, import_from=None, retries=3, overrides=None, data_root=None):
+def run_relion(name, out, mpi, threads, n_lim, iters, gpu=None, import_from=None, retries=3, overrides=None, data_root=None,
+               launch=None):
     from sfsc_refine.pipelines import simulated_eman2 as fca
     from sfsc_refine.relion import baseline as ral
     F, Q, masks, wedge, apix, man, N = frame(name, data_root)
@@ -521,7 +522,8 @@ def run_relion(name, out, mpi, threads, n_lim, iters, gpu=None, import_from=None
             marker = f"===== real_baselines attempt {attempts} {time.strftime('%Y-%m-%d %H:%M:%S')} ====="
             with open(d / "relion.log", "a") as lg:
                 lg.write("\n" + marker + "\n"); lg.flush()
-                p = subprocess.run(cmd, cwd=d, stdout=lg, stderr=subprocess.STDOUT)
+                # launch: runs RELION (subprocess.run); relion.prepare passes its own, which writes command.txt instead
+                p = (subprocess.run if launch is None else launch)(cmd, cwd=d, stdout=lg, stderr=subprocess.STDOUT)
             p_returncode = p.returncode
             if p.returncode == 0:
                 break

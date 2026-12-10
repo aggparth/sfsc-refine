@@ -2,8 +2,10 @@
 """Prepare a real-data RELION run for the RELION machine without running it.
 
 `pipelines.real_baselines.run_relion` writes its inputs into <run>/<set>/relion_work (parts/, masks/ or wedge.mrc,
-particles.star, ref.mrc) and would then run RELION locally. This module calls it unchanged with its `subprocess.run` replaced by a
-function that writes the exact command to command.txt, and then hashes the inputs (SHA256SUMS). The folder is copied to the
+particles.star, ref.mrc) and would then run RELION locally. This module calls it with `launch` = a function that writes the exact
+command to command.txt instead of running it, and then hashes the inputs (SHA256SUMS). (Until 11 Dec 2026 it replaced
+subprocess.run for the whole process, so the git calls that record the commit failed quietly: RELION arm config.json files
+written by it have commit null, and a command.txt with a git command was left in the package folder.) The folder is copied to the
 RELION machine (settings `relion_host` and `relion_runs`), run there, and its run/ folder copied back; then
 `python -m sfsc_refine.pipelines.real_baselines --resume=RUN --set=SET --method=relion` reads the converged run (`run_relion`
 does not relaunch RELION when run/run_data.star exists). Works for any set `pipelines.real_baselines.frame` knows.
@@ -49,7 +51,6 @@ def main():
     def write_command(cmd, cwd=None, **kw):
         (Path(cwd) / "command.txt").write_text(" ".join(cmd) + "\n")
         raise Prepared(" ".join(cmd))
-    rb.subprocess.run = write_command
     if "start" in args:                         # --start=FILE: first reference (relative to the set folder or absolute)
         import os
         from sfsc_refine.pipelines import real_data as ra
@@ -58,7 +59,8 @@ def main():
             raise UserError(f"start map missing: {rb.START_MAP} (--start)")
     try:
         rb.run_relion(name, Path(out), int(args.get("mpi", 3)), int(args.get("threads", 16)), None, None,
-                      overrides=rb.relion_overrides(args.get("relion-set")))      # e.g. --relion-set=sym:O,particle_diameter:180
+                      overrides=rb.relion_overrides(args.get("relion-set")),      # e.g. --relion-set=sym:O,particle_diameter:180
+                      launch=write_command)
     except Prepared as e:
         print(f"prepared {d}; command: {e}", flush=True)
     files = sorted(f for f in d.rglob("*") if f.is_file() and f.name not in ("SHA256SUMS", "relion.log", "command.txt")
