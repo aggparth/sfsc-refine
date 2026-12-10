@@ -8,11 +8,14 @@ accepted steps (optimise.passes.run_pass: the pipelines' switches, shifts on, sh
 and CuPy's cuFFT plan cache cleared (the plans' work areas come from the pool: cached plans of earlier measurements would sit in
 the baseline, so a measurement would depend on the ones before it). Per voxel of the box (V = D^3):
   gpu       peak / V = GPU_PARTICLE n + GPU_GBATCH gbatch + GPU_FIXED          (non-negative least squares)
-  stream    the larger of the evaluation step and the gradient step (measured 10 Dec 2026: the peak rises with the evaluation
-            batch only where the evaluation step is the larger one; a sum of the two terms was off by -15..+8 %):
-            peak / V = max(STREAM_EVAL_FIXED + STREAM_EVAL_SBATCH sbatch, STREAM_GRAD_FIXED + STREAM_GRAD_GBATCH gbatch)
-            (no coefficient cache), fitted by least squares on the relative error, then all four multiplied by the one factor
-            (>= 1) that makes no measurement larger than the fit: an upper bound on the grid
+  stream    the largest of three steps of a pass, which do not hold their arrays at the same time, plus cuFFT's work memory
+            (measured 10 Dec 2026; a sum of the batch terms was off by -15..+8 %):
+            peak = V max(STREAM_FLOOR, STREAM_EVAL_FIXED + STREAM_EVAL_SBATCH sbatch, STREAM_GRAD_FIXED + STREAM_GRAD_GBATCH
+            gbatch) + W_D        (no coefficient cache)
+            W_D: cuFFT's work area for the box, a constant per box (0 at box 25; at box 41, 128 bytes per voxel, one complex128
+            array on the 2x grid, 16 x 8: the transforms on the 2x grid of a prime box), fitted per box, 0 for the smallest.
+            Least squares on the relative error; then the planner's form (plan.footprint: W_D counted as FFT_WORK x V for every
+            box, an upper bound) is lifted by the one factor (>= 1) on the max(...) that puts no measurement above it
   stream with weight volumes (RELION's box s = D - 1): the same grid, form and fit with its own coefficients STREAM_WVOL_...
             (the weight-volume gradient holds other arrays than the plain one, fewer per batched particle)
   COEF      a run with a coefficient cache of CACHE_PARTICLES particles: the excess over the run without / (cached V); the
@@ -108,22 +111,27 @@ def measure(peak, code, D, n, gbatch, sbatch=40, wvol=False, cache_particles=0):
     return used
 
 
-def fit_larger_step(rows):
-    """(EVAL_FIXED, EVAL_SBATCH, GRAD_FIXED, GRAD_GBATCH), the factor and the (min, max) relative error of
-    peak / V = max(EVAL_FIXED + EVAL_SBATCH sbatch, GRAD_FIXED + GRAD_GBATCH gbatch): least squares on the relative error
-    (non-negative coefficients, the better of two starts), then every coefficient times the factor that lifts the fit onto the
-    largest measured / fitted ratio (>= 1; the form is homogeneous, so no measured point is above the result)."""
+def fit_largest_step(rows, fft_work):
+    """(FLOOR, EVAL_FIXED, EVAL_SBATCH, GRAD_FIXED, GRAD_GBATCH), the factor, the (min, max) relative error of the planner's
+    form on the grid, and W_D / V per box (bytes per voxel). Fit: peak = V max(F, E0 + E1 sbatch, G0 + G1 gbatch) + W_D, least
+    squares on the relative error, non-negative, the better of two starts, W_D free for every box but the smallest (0). The
+    planner's form is V (factor max(...) + fft_work); the factor (>= 1) is the smallest that puts no measurement above it."""
     from scipy.optimize import least_squares
     sb = np.array([r["sbatch"] for r in rows], dtype=float)
     gb = np.array([r["gbatch"] for r in rows], dtype=float)
-    y = np.array([r["peak_bytes"] / r["D"] ** 3 for r in rows])
-    f = lambda q: np.maximum(q[0] + q[1] * sb, q[2] + q[3] * gb)
-    starts = ([y.min(), 0.0, y.min(), (y.max() - y.min()) / max(gb.max() - gb.min(), 1.0)], [500.0, 12.0, 500.0, 250.0])
+    D = np.array([r["D"] for r in rows], dtype=float)
+    y = np.array([r["peak_bytes"] for r in rows], dtype=float)
+    boxes = sorted(set(D.tolist()))[1:]
+    one = lambda q: np.maximum(q[0], np.maximum(q[1] + q[2] * sb, q[3] + q[4] * gb))
+    f = lambda q: D ** 3 * one(q) + sum(q[5 + i] * (D == b) for i, b in enumerate(boxes))
+    starts = ([800.0, 500.0, 15.0, 400.0, 250.0] + [8e6] * len(boxes), [700.0, 600.0, 10.0, 300.0, 300.0] + [0.0] * len(boxes))
     best = min((least_squares(lambda q: (f(q) - y) / y, x0=x0, bounds=(0, np.inf)) for x0 in starts), key=lambda r: r.cost)
-    factor = max(1.0, float(np.max(y / f(best.x))))
-    q = best.x * factor
-    e = (f(q) - y) / y
-    return q, factor, (float(e.min()), float(e.max()))
+    q = best.x
+    factor = max(1.0, float(np.max((y / D ** 3 - fft_work) / one(q))))
+    est = D ** 3 * (factor * one(q) + fft_work)
+    e = (est - y) / y
+    work = {int(min(D)): 0.0, **{int(b): float(q[5 + i] / b ** 3) for i, b in enumerate(boxes)}}
+    return q[:5] * factor, factor, (float(e.min()), float(e.max())), work
 
 
 def main():
@@ -157,18 +165,22 @@ def main():
     A = np.array([[r["n"], r["gbatch"], 1.0] for r in rows["gpu"]])
     y = np.array([r["peak_bytes"] / r["D"] ** 3 for r in rows["gpu"]])
     cg, _ = nnls(A, y)
-    cs, fs, es = fit_larger_step(rows["stream"])
-    cw, fw, ew = fit_larger_step(rows["wvol"])
+    from sfsc_refine import plan as pl
+    fft_work = pl.COUNTED["FFT_WORK"]
+    cs, fs, es, ws = fit_largest_step(rows["stream"], fft_work)
+    cw, fw, ew, ww = fit_largest_step(rows["wvol"], fft_work)
     c0, c1 = rows["cache"]
     coef = (c1["peak_bytes"] - c0["peak_bytes"]) / (CACHE_PARTICLES * c1["D"] ** 3)
     fit = dict(GPU_PARTICLE=cg[0], GPU_GBATCH=cg[1], GPU_FIXED=cg[2])
     for k, c in (("STREAM_", cs), ("STREAM_WVOL_", cw)):
-        fit.update({k + "EVAL_FIXED": c[0], k + "EVAL_SBATCH": c[1], k + "GRAD_FIXED": c[2], k + "GRAD_GBATCH": c[3]})
+        fit.update({k + "FLOOR": c[0], k + "EVAL_FIXED": c[1], k + "EVAL_SBATCH": c[2], k + "GRAD_FIXED": c[3],
+                    k + "GRAD_GBATCH": c[4]})
     if context is not None:
         fit["CONTEXT_GB"] = context
     err = dict(gpu=float(np.max(np.abs(A @ cg - y) / y)))
-    rel = dict(stream=dict(factor=round(fs, 4), min=round(es[0], 4), max=round(es[1], 4)),
-               stream_wvol=dict(factor=round(fw, 4), min=round(ew[0], 4), max=round(ew[1], 4)))
+    rel = dict(fft_work_counted=fft_work,
+               stream=dict(factor=round(fs, 4), min=round(es[0], 4), max=round(es[1], 4), fft_work_measured=ws),
+               stream_wvol=dict(factor=round(fw, 4), min=round(ew[0], 4), max=round(ew[1], 4), fft_work_measured=ww))
     import sfsc_refine
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(sfsc_refine.__file__))))
     commit = subprocess.run(["git", "-C", root, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()

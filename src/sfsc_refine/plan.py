@@ -18,11 +18,15 @@ Without a GPU there is no plan (the objectives need one).
 
 Memory per half (`footprint`), bytes per voxel of the box (V = D^3) plus one CUDA context per process (CONTEXT_GB):
   gpu     GPU_PARTICLE x n + GPU_GBATCH x gbatch + GPU_FIXED
-  stream  COEF x cached + max(STREAM_EVAL_FIXED + STREAM_EVAL_SBATCH x sbatch, STREAM_GRAD_FIXED + STREAM_GRAD_GBATCH x gbatch):
-          the larger of the evaluation step (its batch of rotated particles and weights) and the gradient step (its working
-          arrays), which do not hold their arrays at the same time (measured 10 Dec 2026: a sum of the two was off by -15..+8 %)
-          with weight volumes the same form with STREAM_WVOL_EVAL_FIXED, ..._EVAL_SBATCH, ..._GRAD_FIXED, ..._GRAD_GBATCH
-          (fitted on their own: the weight-volume gradient holds other arrays than the plain one, fewer per batched particle)
+  stream  COEF x cached + max(STREAM_FLOOR, STREAM_EVAL_FIXED + STREAM_EVAL_SBATCH x sbatch, STREAM_GRAD_FIXED +
+          STREAM_GRAD_GBATCH x gbatch) + FFT_WORK: the largest of the steps of a pass, which do not hold their arrays at the
+          same time (the evaluation step: its batch of rotated particles and weights; the gradient step: its working arrays;
+          the floor: the rest, when both batches are small), plus cuFFT's work area (measured 10 Dec 2026: a sum of the two
+          batch terms was off by -15..+8 %)
+          with weight volumes the same form with STREAM_WVOL_FLOOR, ..._EVAL_FIXED, ..._EVAL_SBATCH, ..._GRAD_FIXED,
+          ..._GRAD_GBATCH (fitted on their own: the weight-volume gradient holds other arrays than the plain one)
+          FFT_WORK = 128 (counted, b: one complex128 array on the 2x grid, 16 x 8; cuFFT needs it for the 2x-grid transforms of
+          some boxes: measured 128 at box 41, 0 at box 25; counted for every box, an upper bound)
 Counted values (b, from the arrays in objective.gpu and objective.stream; COUNTED): COEF = 64 (float64 spline coefficients on
 the 2x grid), a particle set = 12 (a rotated particle in float64, its wedge weights in float32); GPU_PARTICLE = 64 + 3 x 12
 (coefficients, the current and trial sets and one more: an upper count), GPU_GBATCH = 300 (the gradient's working arrays per
@@ -44,12 +48,13 @@ from sfsc_refine.utils.errors import program
 GIB = 2 ** 30
 CALIBRATION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "memory_calibration.json")
 COUNTED = dict(COEF=64.0, GPU_PARTICLE=100.0, GPU_GBATCH=300.0, GPU_FIXED=600.0, STREAM_SBATCH=12.0, STREAM_GBATCH=312.0,
-               STREAM_EVAL_FIXED=664.0, STREAM_EVAL_SBATCH=12.0, STREAM_GRAD_FIXED=664.0, STREAM_GRAD_GBATCH=312.0,
-               STREAM_WVOL_EVAL_FIXED=672.0, STREAM_WVOL_EVAL_SBATCH=32.0, STREAM_WVOL_GRAD_FIXED=672.0,
-               STREAM_WVOL_GRAD_GBATCH=312.0, CONTEXT_GB=0.5, source="counted (not calibrated)")
-FITTED = ("GPU_PARTICLE", "GPU_GBATCH", "GPU_FIXED", "STREAM_EVAL_FIXED", "STREAM_EVAL_SBATCH", "STREAM_GRAD_FIXED",
-          "STREAM_GRAD_GBATCH", "STREAM_WVOL_EVAL_FIXED", "STREAM_WVOL_EVAL_SBATCH", "STREAM_WVOL_GRAD_FIXED",
-          "STREAM_WVOL_GRAD_GBATCH", "CONTEXT_GB")
+               STREAM_FLOOR=0.0, STREAM_EVAL_FIXED=664.0, STREAM_EVAL_SBATCH=12.0, STREAM_GRAD_FIXED=664.0,
+               STREAM_GRAD_GBATCH=312.0, STREAM_WVOL_FLOOR=0.0, STREAM_WVOL_EVAL_FIXED=672.0, STREAM_WVOL_EVAL_SBATCH=32.0,
+               STREAM_WVOL_GRAD_FIXED=672.0, STREAM_WVOL_GRAD_GBATCH=312.0, FFT_WORK=128.0, CONTEXT_GB=0.5,
+               source="counted (not calibrated)")
+FITTED = ("GPU_PARTICLE", "GPU_GBATCH", "GPU_FIXED", "STREAM_FLOOR", "STREAM_EVAL_FIXED", "STREAM_EVAL_SBATCH",
+          "STREAM_GRAD_FIXED", "STREAM_GRAD_GBATCH", "STREAM_WVOL_FLOOR", "STREAM_WVOL_EVAL_FIXED", "STREAM_WVOL_EVAL_SBATCH",
+          "STREAM_WVOL_GRAD_FIXED", "STREAM_WVOL_GRAD_GBATCH", "CONTEXT_GB")
 EVAL_BATCHES = (40, 35, 30, 25, 20, 15, 10, 5)          # multiples of the sums' batch, 5 (the summation order is fixed by it)
 GRAD_BATCHES = (8, 4, 2, 1)
 
@@ -113,8 +118,8 @@ def footprint(code, n, D, gbatch=8, sbatch=40, cache_particles=0, wvol_box=None,
         b = n * m["GPU_PARTICLE"] + min(gbatch, n) * m["GPU_GBATCH"] + m["GPU_FIXED"]
     elif code == "stream":
         k = "STREAM_" if wvol_box is None else "STREAM_WVOL_"
-        b = cache_particles * m["COEF"] + max(m[k + "EVAL_FIXED"] + min(sbatch, n) * m[k + "EVAL_SBATCH"],
-                                              m[k + "GRAD_FIXED"] + min(gbatch, n) * m[k + "GRAD_GBATCH"])
+        b = cache_particles * m["COEF"] + m["FFT_WORK"] + max(m[k + "FLOOR"], m[k + "EVAL_FIXED"] + min(sbatch, n) * m[k + "EVAL_SBATCH"],
+                                                              m[k + "GRAD_FIXED"] + min(gbatch, n) * m[k + "GRAD_GBATCH"])
     else:
         raise ValueError(code)
     return b * V
