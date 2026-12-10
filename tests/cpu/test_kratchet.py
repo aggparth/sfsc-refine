@@ -62,6 +62,43 @@ def test_k_only_rises_and_the_shells_follow(tmp_path, shells):
     assert all("saturated" not in e for e in kr.history)
 
 
+def test_a_rise_goes_to_the_objective_that_runs(tmp_path, shells):
+    """With an objective named (as optimise.passes.run_pass does for each pass), a rise sets that objective's shells, not
+    objective.gpu's (until 10 Dec 2026 a streamed run kept its pass's starting shells after a rise)."""
+    import types
+    kr = ratchet(tmp_path)
+    kr.set_initial(10, np.arange(5), np.ones(5), dict(rule="test start"))
+    running = types.SimpleNamespace(SHELLS=(1, 11))
+    kr.objective = running
+    stub(kr, [12])
+    assert kr.check(np.tile(np.eye(3), (3, 1, 1)), np.zeros((3, 3))) is True
+    assert running.SHELLS == (1, 13) and shells.SHELLS == (1, 2)
+
+
+def test_run_pass_names_its_objective_to_the_ratchet(tmp_path, monkeypatch, shells):
+    """optimise.passes.run_pass with code "stream" and a ratchet: a rise inside the pass reaches objective.stream's shells
+    while the pass runs; afterwards the module's shells are restored and the ratchet names no objective."""
+    import sys
+    import types
+    from sfsc_refine.optimise import passes as tp
+    seen = {}
+
+    def run(P, mask, R0, outdir, maxIter, log, variant, tau_start, return_tau, ckpt, k_update):   # the objective's run
+        seen["start"] = fake.SHELLS
+        k_update.K = 9                                # as KRatchet.check after a rise
+        k_update.apply()
+        seen["after_rise"] = fake.SHELLS
+        return R0, [0.0, 1.0], 1.0, 1, np.zeros((len(R0), 3))
+    fake = types.SimpleNamespace(SHELLS=(1, 46), run=run)
+    monkeypatch.setitem(sys.modules, "sfsc_refine.objective.stream", fake)
+    kr = ratchet(tmp_path)
+    kr.K = 7
+    tp.run_pass(np.zeros((3, 5, 5, 5)), None, np.tile(np.eye(3), (3, 1, 1)), None, tmp_path / "p", 7, 4, {}, "stream",
+                log=lambda m: None, k_update=kr)
+    assert seen == {"start": (1, 8), "after_rise": (1, 10)}
+    assert fake.SHELLS == (1, 46) and kr.objective is None and shells.SHELLS == (1, 2)
+
+
 def test_due_every_n_and_fixed_k(tmp_path):
     kr = ratchet(tmp_path, every=5)
     assert [k for k in range(16) if kr.due(k)] == [5, 10, 15]

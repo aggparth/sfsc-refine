@@ -38,6 +38,11 @@ modules; they are recorded in its maths log and work log):
      and shifts within 1e-9 voxels; on another GPU model, where the rounding differs, relative 1e-9, 1e-6 deg and 1e-6 voxels.
      This guards the clean-up of the GPU code: any change of what it computes shows here. The stored file also holds the
      difference between two runs at ea1eec1 (printed).
+  9. Dynamic K inside a pass: optimise.passes with a ratchet whose first check (accepted step 2) raises K by 3 (no RELION; the
+     rest is KRatchet's own code), gpu and stream: the rise is logged at the same step with the same K; the re-scored J
+     differs from the step's J (new shells); the streamed run's re-scored J equals the gpu run's (relative 1e-10), and the poses
+     agree within 1e-6 deg / voxels. Until 10 Dec 2026 a rise reached objective.gpu's shells only: the streamed run kept the old
+     shells and its re-scored J equalled the step's J.
 
 Run:  pip install -e ".[gpu,test]"  then  python -m pytest -q tests/gpu   (add -s to see the measured differences).
 """
@@ -311,6 +316,49 @@ def test_passes_end_to_end_gpu_and_stream(tmp_path):
     print(f"[passes gpu vs stream] poses {dR:.2e} deg, shifts {dt:.2e} voxels")
     assert [p["accepted"] for p in ig] == [p["accepted"] for p in is_]
     assert dR <= 1e-6 and dt <= 1e-6
+
+
+class RiseOnce:
+    """Dynamic K without RELION for test 9: KRatchet's own check / apply / state, with measure() replaced: the first check
+    returns K + rise, every later one the current K."""
+
+    def __new__(cls, K0, every, rise):
+        from sfsc_refine.k_selection import kratchet as krm
+        kr = object.__new__(krm.KRatchet)
+        kr.every, kr.K, kr.seq, kr.history, kr.where, kr.H_reg, kr.Dacc = int(every), int(K0), 0, [], (0, 0), None, None
+        kr.turn = kr.gpu_release = kr.gpu_rebuild = kr.objective = None
+        kr.restart_best, kr.snaps, kr.xs, kr.restarts = False, {}, {}, []
+        kr.log = lambda m: None
+
+        def measure(R, tau_total):
+            K_new = kr.K + (int(rise) if kr.seq == 0 else 0)
+            j = np.arange(20)
+            return K_new, K_new, j, np.where(j <= K_new, 0.9, 0.0), {}, 0.0
+        kr.measure = measure
+        return kr
+
+
+def test_k_rise_inside_a_pass_reaches_the_objective(tmp_path):
+    """Test 9 (module docstring): a rise of K inside a pass changes the shells of the objective that runs, gpu and stream."""
+    D, n, K0, rise = 25, 16, 6, 3
+    P, _, R0, tau0 = synthetic(D, n, 17, shift_sd=0.3)
+    out = {}
+    for code in ("gpu", "stream"):
+        kr = RiseOnce(K0, every=2, rise=rise)
+        R, tau, info = tp.passes(P, ones_mask(D), R0, tau0, tmp_path / code, K0, cap=8, max_passes=1, log=lambda m: None,
+                                 recenter=False, variant=dict(real_data.FAST_VARIANT), code=code, k_update=kr)
+        logs = json.load(open(tmp_path / code / "pass1" / "algorithm_logs.json"))
+        risen = [k for k in sorted(logs, key=int) if "J_after_K_change" in logs[k]]
+        assert risen, f"{code}: no rise was logged"
+        e = logs[risen[0]]
+        print(f"\n[K rise {code}] step {risen[0]}: K {e['K']}, J {e['J_1_K']:.10f} -> {e['J_after_K_change']:.10f}")
+        assert e["K"] == K0 + rise and kr.K == K0 + rise
+        assert abs(e["J_after_K_change"] - e["J_1_K"]) > 1e-6, f"{code}: J unchanged at the rise (old shells kept)"
+        out[code] = (risen[0], e, R, tau)
+    (kg, eg, Rg, tg), (ks, es, Rs, ts_) = out["gpu"], out["stream"]
+    assert kg == ks
+    assert rel(es["J_after_K_change"], eg["J_after_K_change"]) <= 1e-10
+    assert pose_diff_deg(Rg, Rs) <= 1e-6 and float(np.abs(tg - ts_).max()) <= 1e-6
 
 
 # ---------------------------------------------------------------------------------------------------------------------------

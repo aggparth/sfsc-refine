@@ -15,8 +15,8 @@ passes with whole-voxel re-centring of the particles between them:
   k_update     None (K fixed) or Dynamic K (`k_selection.kratchet.KRatchet`): each pass starts at its current K
 
 Also in this module
-  run_pass            one pass: sets the objective's SHELLS for the call, runs it, and releases GPU memory and the ratchet's hooks
-                      afterwards
+  run_pass            one pass: sets the objective's SHELLS for the call, names that objective to the K ratchet (a rise of K inside
+                      the pass changes its shells), runs it, and releases GPU memory and the ratchet's hooks afterwards
   restart_pick        at the end of a pass, with the K ratchet's restart_best: the state this half continues from, by the
                       keep-best rule over the pass's own checks (RB_WINDOW, RB_FALL)
   fingerprint         the text that a checkpoint of `passes` must match to be resumed
@@ -61,6 +61,8 @@ def run_pass(P, mask, R0, tau0, outdir, K, cap, variant, code, log=print, ckpt=N
     turn = getattr(k_update, "turn", None)             # this half's GPU turn (kratchet.GpuTurn) for the whole pass
     if turn is not None:
         turn.acquire()
+    if k_update is not None:                           # a rise of K inside this pass goes to this objective's shells
+        k_update.objective = sf
     try:
         kw = {} if k_update is None else dict(k_update=k_update)
         R, val, best, k, tau = sf.run(P, mask, R0, str(outdir), maxIter=cap, log=log, variant=dict(ta.BUGS, translation=True, **(variant or {})),
@@ -69,6 +71,7 @@ def run_pass(P, mask, R0, tau0, outdir, K, cap, variant, code, log=print, ckpt=N
         sf.SHELLS = old
         if k_update is not None:                       # drop the hooks, which hold this pass's objective
             k_update.gpu_release = k_update.gpu_rebuild = None
+            k_update.objective = None
         if turn is not None:                           # free this half's GPU memory, then the other half's turn
             import gc
             import cupy as cp

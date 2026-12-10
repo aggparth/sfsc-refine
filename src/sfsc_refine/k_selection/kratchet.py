@@ -246,6 +246,7 @@ class KRatchet:
         self.where = (0, 0)                                    # (pass, accepted step) of the last check, for the record
         self.turn = None                                       # a GpuTurn: given up while this half waits at a check
         self.gpu_release = self.gpu_rebuild = None             # set by the objective's run while it holds GPU arrays
+        self.objective = None                                  # the objective module of the pass that runs (optimise.passes.run_pass)
         # with restart_best (set by the caller) each check also keeps this half's poses, K and the first 0.143 crossing, for
         # optimise.passes.restart_pick at the pass end; off: nothing below is used
         self.restart_best, self.snaps, self.xs, self.restarts = False, {}, {}, []
@@ -270,9 +271,15 @@ class KRatchet:
         self.apply()
 
     def apply(self):
-        """Set the objective's shells to the current K."""
-        from sfsc_refine.objective import gpu as sg
-        sg.SHELLS = (1, int(self.K) + 1)
+        """Set the shells of the objective that runs to the current K: the module optimise.passes.run_pass named for this pass
+        (objective.gpu or objective.stream), objective.gpu between passes (run_pass sets the next pass's shells from K anyway).
+        Until 10 Dec 2026 this set objective.gpu's shells only, so in a streamed run a rise inside a pass was recorded but the
+        objective kept the pass's starting shells until the next pass (the External job had its own fix, StreamRatchet)."""
+        if self.objective is None:
+            from sfsc_refine.objective import gpu as obj
+        else:
+            obj = self.objective
+        obj.SHELLS = (1, int(self.K) + 1)
 
     def due(self, k):
         return self.every > 0 and k > 0 and k % self.every == 0
