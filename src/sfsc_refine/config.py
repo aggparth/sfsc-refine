@@ -47,7 +47,12 @@ TEXT = {
     "relion_env": "/dev/null",                           # file sourced there before RELION runs (PATH, threads)
     "relion_local_runs": "relion_local/runs",            # run folders when RELION runs on this machine, relative to home
     "chlamy_relion_run": None,                           # the Chlamydomonas run folder on the RELION machine
+    "relion_score_local": "0",                           # 1: relion.score runs RELION on this machine even with relion_host set
+    "stream_cache_gb": "0",                              # GiB of particle coefficients objective.stream keeps on the GPU (0: none)
+    "njobs": None,                                       # CPU threads of the rotation pools (unset: each caller's own number)
 }
+# Earlier names of settings, still read (with a message): environment variable -> setting.
+OLD_ENV = {"RELION_SCORE_LOCAL": "relion_score_local"}
 NAMES = tuple(LOCAL_PATHS) + tuple(TEXT)
 
 
@@ -75,6 +80,12 @@ def get(name):
     if name not in NAMES:
         raise KeyError(f"unknown setting {name!r}; known: {list(NAMES)}")
     raw = os.environ.get("SFSC_" + name.upper())
+    if raw is None:
+        old = [k for k, v in OLD_ENV.items() if v == name and os.environ.get(k) is not None]
+        if old:
+            import sys
+            print(f"[config] {old[0]} is read as SFSC_{name.upper()} (its new name)", file=sys.stderr)
+            raw = os.environ[old[0]]
     if raw is None:
         raw = _from_file().get(name)
     if raw is None or raw.strip() == "":

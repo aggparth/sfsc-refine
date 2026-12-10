@@ -141,3 +141,21 @@ def test_sphere_caches_follow_the_box():
     a, b = mt.sph(9), mt.sph(11)
     assert a.shape == (9, 9, 9) and b.shape == (11, 11, 11)
     assert mt.sph(9) is a and (mt.sph(11) == hs.soft_sphere(11)).all()
+
+
+def test_resource_settings_and_the_old_environment_name(monkeypatch, capsys):
+    from sfsc_refine import config
+    for k in ("SFSC_STREAM_CACHE_GB", "SFSC_NJOBS", "SFSC_RELION_SCORE_LOCAL", "RELION_SCORE_LOCAL", "SFSC_CONFIG"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("SFSC_CONFIG", "/nonexistent/paths.ini")
+    assert (config.get("stream_cache_gb"), config.get("njobs"), config.get("relion_score_local")) == ("0", None, "0")
+    monkeypatch.setenv("SFSC_STREAM_CACHE_GB", "12.5")
+    monkeypatch.setenv("SFSC_NJOBS", "6")
+    assert config.get("stream_cache_gb") == "12.5"
+    from sfsc_refine.objective import shell_sfsc as oc
+    assert oc.pool_size(32) == 6
+    monkeypatch.setenv("RELION_SCORE_LOCAL", "1")                  # the earlier name, still read
+    assert config.get("relion_score_local") == "1"
+    assert "RELION_SCORE_LOCAL is read as SFSC_RELION_SCORE_LOCAL" in capsys.readouterr().err
+    monkeypatch.setenv("SFSC_RELION_SCORE_LOCAL", "0")             # the new name wins
+    assert config.get("relion_score_local") == "0"

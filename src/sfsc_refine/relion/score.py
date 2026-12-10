@@ -5,7 +5,7 @@ Each method's poses become a RELION particle file for the very particles and 3D 
 volumes RELION refined with; relion_reconstruct (--3d_rot --ctf, no regularisation) builds each half map; relion_postprocess
 (--force_mask, phase randomisation, --interpolate) gives the gold-standard FSC (Fourier shell correlation). Everything RELION
 does runs on the RELION machine (settings `relion_host`, `relion_runs`, `relion_env`; CPU only; at most CORE_LIMIT = 48 cores;
-watchdog at 80 GB available), or on this machine under `relion_local_runs` when RELION_SCORE_LOCAL=1 or `relion_host` is unset
+watchdog at 80 GB available), or on this machine under `relion_local_runs` when the setting relion_score_local is 1 or `relion_host` is unset
 (the same phase scripts: ssh becomes a local shell, scp a local copy).
 
 Units      cone10_loc10 c0-c4 (simulated, 90^3 at 4 A, one shared wedge) and ribosome_aligned, ribosome_unaligned,
@@ -70,10 +70,10 @@ EXTEND, SOFT = 3, 6
 LOWPASS_A = 30.0
 TRUE_RUN = "Run_five-cluster-true-poses_2026-10-25_12pm"
 CORE_LIMIT = 48                           # the scripts start when the 1-min load average leaves room for their processes
-# RELION_SCORE_LOCAL=1 (or no `relion_host` setting) runs the same phase scripts on this machine, under the `relion_local_runs`
+# relion_score_local = 1 (or no `relion_host` setting) runs the same phase scripts on this machine, under the `relion_local_runs`
 # folder of the home folder: ssh becomes a local shell, scp a local copy; the scripts, the load gate and the memory watchdog are
 # unchanged.
-LOCAL = os.environ.get("RELION_SCORE_LOCAL") == "1" or not HOST    # no RELION machine set: this machine
+LOCAL = config.get("relion_score_local") == "1" or not HOST    # no RELION machine set: this machine
 if LOCAL:
     RROOT = config.get("relion_local_runs")
     ENV = "/dev/null"

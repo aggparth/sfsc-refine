@@ -11,7 +11,7 @@ projection (`gauge_project`) and the driver `run`.
 Particle memory
   The particles stay in host RAM. `StreamRotator` makes a particle's spline coefficients when it is rotated and drops them
   afterwards (store "recompute"; store "gpu" keeps the coefficients of all particles on the GPU, as a test option). The
-  coefficients of the first particles that fit in CACHE_GB (environment variable SFSC_STREAM_CACHE_GB, default 0 = none) are
+  coefficients of the first particles that fit in CACHE_GB (setting stream_cache_gb, default 0 = none) are
   kept after their first use; this changes memory and time, not the numbers.
   `Objective.evaluate` accumulates the sums over stream batches of SBATCH particles (a multiple of the sums' batch size, 5):
   each batch is rotated, masked, added to the sums and dropped. The gradient is evaluated in batches of GBATCH particles, each
@@ -101,6 +101,7 @@ import time
 import numpy as np
 
 
+from sfsc_refine import config
 from sfsc_refine.objective import shell_sfsc as oc
 from sfsc_refine.geometry import wedge_masks as mm
 
@@ -125,7 +126,7 @@ TRANSFORMS = ("sfsc", "linear", "log")
 GBATCH = 8                    # particles per batch in the batched gradient
 SBATCH = 40                   # particles per stream batch in evaluate (a multiple of the sums' batch, 5)
 STORE = "recompute"           # StreamRotator store: "recompute" or "gpu"
-CACHE_GB = float(os.environ.get("SFSC_STREAM_CACHE_GB", "0"))   # with store "recompute", the coefficients of the first particles
+CACHE_GB = float(config.get("stream_cache_gb"))   # with store "recompute", the coefficients of the first particles
                               # that fit in CACHE_GB (GiB) are kept on the GPU after their first use (made once, not at every
                               # rotation); 0 = none
 

@@ -131,9 +131,10 @@ def rotate_mask(m, R):
 
 
 def pool_size(njobs):
-    """The thread-pool size: njobs, or the environment variable SFSC_NJOBS when it is set (a job runner can set it to limit the
-    threads of concurrent alignment jobs, so that RELION and EMAN2 keep enough cores). Unset: njobs."""
-    v = os.environ.get("SFSC_NJOBS")
+    """The thread-pool size: njobs, or the setting njobs (environment variable SFSC_NJOBS) when it is set (a job runner can set
+    it to limit the threads of concurrent alignment jobs, so that RELION and EMAN2 keep enough cores). Unset: njobs."""
+    from sfsc_refine import config
+    v = config.get("njobs")
     return int(v) if v else njobs
 
 

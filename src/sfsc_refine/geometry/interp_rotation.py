@@ -56,7 +56,7 @@ class Rotator:
             raise ValueError(arm)
         self.arm = arm
         self.D = P.shape[-1]
-        self.njobs = oc.pool_size(njobs)                  # SFSC_NJOBS when set (shell_sfsc.pool_size)
+        self.njobs = oc.pool_size(njobs)                  # the setting njobs when set (shell_sfsc.pool_size)
         self.pre = pre_sphere
         self.c = (self.D - 1) / 2.0
         if pre_sphere is not None:
