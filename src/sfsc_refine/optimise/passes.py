@@ -13,27 +13,30 @@ passes with whole-voxel re-centring of the particles between them:
   code         "gpu" | "stream": the objective module (`objective.gpu`, particles held on the GPU; `objective.stream`, particles
                streamed to it in batches)
   k_update     None (K fixed) or Dynamic K (`k_selection.kratchet.KRatchet`): each pass starts at its current K
+  settings     `objective.settings.RunSettings` (None: the defaults): batch sizes, weight volumes, wedge half angle, host_float32;
+               each pass runs on it with that pass's shells 1..K
 
 Also in this module
-  run_pass            one pass: sets the objective's SHELLS for the call, names that objective to the K ratchet (a rise of K inside
-                      the pass changes its shells), runs it, and releases GPU memory and the ratchet's hooks afterwards
+  run_pass            one pass: runs the objective on the settings with shells 1..K (the running objective names itself to the K
+                      ratchet, so a rise of K inside the pass changes its shells), and releases GPU memory and the ratchet's hooks
+                      afterwards
   restart_pick        at the end of a pass, with the K ratchet's restart_best: the state this half continues from, by the
                       keep-best rule over the pass's own checks (RB_WINDOW, RB_FALL)
   fingerprint         the text that a checkpoint of `passes` must match to be resumed
-  roll_volumes_f32, HOST_FLOAT32   exact whole-voxel re-centring in float32 on the host (code "stream" only)
+  roll_volumes_f32    exact whole-voxel re-centring in float32 on the host (RunSettings.host_float32; code "stream" only)
 """
 import os
 import time
 
 import numpy as np
 
+from sfsc_refine.objective.settings import RunSettings, guard
 from sfsc_refine.optimise import trans_align as ta
 
-# True keeps the particles float32 on the host (code="stream" only): no float64 copy of the whole set in passes(), and the
-# whole-voxel re-centring by exact rolls in float32 (roll_volumes_f32). The streamed objective already casts each batch to float64
-# on the GPU, so with float32 input and no re-centring the poses are the same as with False. Set by `relion.external_job`;
-# False (the default) leaves every other caller unchanged.
-HOST_FLOAT32 = False
+# RunSettings.host_float32 True keeps the particles float32 on the host (code="stream" only): no float64 copy of the whole set in
+# passes(), and the whole-voxel re-centring by exact rolls in float32 (roll_volumes_f32). The streamed objective already casts each
+# batch to float64 on the GPU, so with float32 input and no re-centring the poses are the same as with False. Set by
+# `relion.external_job`; False (the default) leaves every other caller unchanged.
 
 
 def roll_volumes_f32(P, d, out=None):
@@ -51,24 +54,22 @@ def roll_volumes_f32(P, d, out=None):
     return out
 
 
-def run_pass(P, mask, R0, tau0, outdir, K, cap, variant, code, log=print, ckpt=None, k_update=None):
+def run_pass(P, mask, R0, tau0, outdir, K, cap, variant, code, log=print, ckpt=None, k_update=None, settings=None):
     import importlib
     if code not in ("gpu", "stream"):
         raise ValueError(f"code {code}: gpu or stream")
     sf = importlib.import_module(f"sfsc_refine.objective.{code}")
-    old = sf.SHELLS
-    sf.SHELLS = (1, K + 1)
+    settings = (RunSettings() if settings is None else settings).with_shells(K)   # this pass's shells 1..K
     turn = getattr(k_update, "turn", None)             # this half's GPU turn (kratchet.GpuTurn) for the whole pass
     if turn is not None:
         turn.acquire()
-    if k_update is not None:                           # a rise of K inside this pass goes to this objective's shells
-        k_update.objective = sf
     try:
+        # with Dynamic K the run names its objective to the ratchet, so a rise of K inside the pass sets that objective's shells
         kw = {} if k_update is None else dict(k_update=k_update)
-        R, val, best, k, tau = sf.run(P, mask, R0, str(outdir), maxIter=cap, log=log, variant=dict(ta.BUGS, translation=True, **(variant or {})),
-                                      tau_start=tau0, return_tau=True, ckpt=ckpt, **kw)
+        R, val, best, k, tau = sf.run(P, mask, R0, str(outdir), maxIter=cap, log=log,
+                                      variant=dict(ta.BUGS, translation=True, **(variant or {})),
+                                      tau_start=tau0, return_tau=True, ckpt=ckpt, settings=settings, **kw)
     finally:
-        sf.SHELLS = old
         if k_update is not None:                       # drop the hooks, which hold this pass's objective
             k_update.gpu_release = k_update.gpu_rebuild = None
             k_update.objective = None
@@ -142,19 +143,22 @@ def fingerprint(n, K, cap, max_passes, recenter, R0, variant, code, k_update=Non
             + ("|hostf32" if host_float32 else ""))
 
 
-def passes(P, mask, R0, tau0, outdir, K, *, code, cap=3000, max_passes=3, log=print, recenter=True, variant=None, k_update=None):
-    """The loop of re-centred passes (module docstring), each pass on the objective `code`; checkpoints in outdir. Returns
-    (R, tau_total in voxels, info)."""
+def passes(P, mask, R0, tau0, outdir, K, *, code, cap=3000, max_passes=3, log=print, recenter=True, variant=None, k_update=None,
+           settings=None):
+    """The loop of re-centred passes (module docstring), each pass on the objective `code` with `settings` (RunSettings; None:
+    the defaults); checkpoints in outdir. Returns (R, tau_total in voxels, info)."""
     import json
     import cupy as cp
     from sfsc_refine.optimise import checkpoint as ckpt_mod
     from sfsc_refine.objective import gpu as sg
     if code not in ("gpu", "stream"):
         raise ValueError(f"code {code}: gpu or stream")
+    settings = RunSettings() if settings is None else settings
+    host_float32 = bool(settings.host_float32)
     shift = sg.shift_volumes_gpu
-    if HOST_FLOAT32:                                  # float32 on the host, exact whole-voxel rolls
+    if host_float32:                                  # float32 on the host, exact whole-voxel rolls
         if code != "stream":
-            raise ValueError("HOST_FLOAT32: code=stream only")
+            raise ValueError("host_float32: code=stream only")
         P = np.asarray(P, dtype=np.float32)           # no copy when the caller's array is float32 (relion.external_job.load_half)
         shift = roll_volumes_f32
     else:
@@ -167,7 +171,7 @@ def passes(P, mask, R0, tau0, outdir, K, *, code, cap=3000, max_passes=3, log=pr
     info = []
     pfile = os.path.join(str(outdir), "passes_ckpt.npz")
     rb = k_update is not None and bool(getattr(k_update, "restart_best", False))    # each pass from its best state
-    pfp = fingerprint(n, K, cap, max_passes, recenter, R, variant, code, k_update, rb, HOST_FLOAT32)
+    pfp = fingerprint(n, K, cap, max_passes, recenter, R, variant, code, k_update, rb, host_float32)
     x_prev = k_update.xs.get(0) if rb else None        # the first pass's start candidate: the crossing at the start poses
     start_state, rec_rb = None, None
     os.makedirs(str(outdir), exist_ok=True)
@@ -196,7 +200,8 @@ def passes(P, mask, R0, tau0, outdir, K, *, code, cap=3000, max_passes=3, log=pr
             k_update.where = (ps, 0)
             if rb:                                     # the pass start, a candidate for the state to continue from
                 start_state = dict(R=R.copy(), tau=tau.copy(), K=int(k_update.K), x=x_prev)
-        R, tau, inf = run_pass(Pc, mask, R, tau, d, K, cap, variant, code, log=log, ckpt=os.path.join(d, "ckpt.npz"), k_update=k_update)
+        R, tau, inf = run_pass(Pc, mask, R, tau, d, K, cap, variant, code, log=log, ckpt=os.path.join(d, "ckpt.npz"), k_update=k_update,
+                               settings=settings)
         if rb:                                         # continue (or end) from the best state of this pass
             R, tau, rec_rb = restart_pick(k_update, ps, R, tau, start_state, d, log)
             x_prev = rec_rb["x_kept"]
@@ -213,8 +218,11 @@ def passes(P, mask, R0, tau0, outdir, K, *, code, cap=3000, max_passes=3, log=pr
         if not recenter or not (np.abs(dint) > 0).any() or ps == max_passes:
             keep(ps + 1, True)
             break
-        Pc = shift(Pc, dint, out=Pc) if (HOST_FLOAT32 and Pc is not P) else shift(Pc, dint)   # in place once Pc is a copy
+        Pc = shift(Pc, dint, out=Pc) if (host_float32 and Pc is not P) else shift(Pc, dint)   # in place once Pc is a copy
         Dacc += dint
         tau = tau - np.einsum("nji,nj->ni", R, dint)
         keep(ps + 1, False)
     return R, tau + np.einsum("nji,nj->ni", R, Dacc), info
+
+
+guard(__import__("sys").modules[__name__])   # the old module settings raise (objective.settings.MOVED)

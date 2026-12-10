@@ -80,17 +80,19 @@ def set_dir(name, data_root=None):
 
 
 def load(name, data_root=None):
-    """Particles, the set's one wedge mask (the manifest's file), start poses, manifest. The wedge's half angle (manifest,
-    60 deg if absent: the ribosome) is set in geometry.wedge_masks for this process, so the objective's analytic masks match the
-    file."""
-    from sfsc_refine.geometry import wedge_masks as mm
+    """Particles, the set's one wedge mask (the manifest's file), start poses, manifest. The wedge's half angle is
+    half_angle_of(manifest); the runs pass it to the objective (RunSettings.half_angle), so its analytic masks match the file."""
     from sfsc_refine.io.mrc import READ_mrc
     d = set_dir(name, data_root)
     man = json.load(open(os.path.join(d, "manifest.json")))
     P = np.stack([READ_mrc(os.path.join(d, f"particle_{k}.mrc")) for k in man["particles"]]).astype(np.float32)
     mask = READ_mrc(os.path.normpath(os.path.join(d, man["mask"])))
-    mm.HALF_ANGLE_DEG = float(man.get("half_angle", 60.0))
     return P, mask, np.load(os.path.join(d, "start_R.npy")), man
+
+
+def half_angle_of(man):
+    """The wedge's half angle (deg) of a real data set: its manifest's, 60 if absent (the ribosome)."""
+    return float(man.get("half_angle", 60.0))
 
 
 def relion_poses(star, Q, idx, sub):
@@ -183,13 +185,15 @@ def eman2_start(src, name, h, sel, Q, spec):
                                                                 start_shift_median_vox=float(np.median(np.linalg.norm(tau - m, axis=1))))
 
 
-def run_half(Ph, mask, R0, d, cap, k_update, tau0=None):
+def run_half(Ph, mask, R0, d, cap, k_update, tau0=None, half_angle=60.0):
     """One half: optimise.passes.passes from (R0, tau0) on the GPU (objective.gpu, or objective.stream for --code=stream) with the
-    FAST_VARIANT switches, re-centred between passes, at most 3 passes; K from k_update (Dynamic K between halves)."""
+    FAST_VARIANT switches, re-centred between passes, at most 3 passes; K from k_update (Dynamic K between halves); the wedge's
+    half angle (deg) in the run settings."""
+    from sfsc_refine.objective.settings import RunSettings
     from sfsc_refine.optimise import passes as tf
     K = int(k_update.K)
     R, tau, info = tf.passes(Ph, mask, R0, tau0, str(d), K, cap=cap, max_passes=3, recenter=True, variant=FAST_VARIANT,
-                             code="stream" if STREAM else "gpu", k_update=k_update)
+                             code="stream" if STREAM else "gpu", k_update=k_update, settings=RunSettings(half_angle=half_angle))
     np.save(d / "final_tau.npy", tau)
     return R, dict(K=K, cap=cap, variant_switches=FAST_VARIANT,
                    accepted=int(sum(p["accepted"] for p in info)), passes=info, evaluations=int(sum(p["evaluations"] for p in info)),
@@ -329,7 +333,7 @@ def main():
                     kr_.set_initial(K0, j0, f0, ex0)
                 else:
                     kr_.initial(R0h, tau0)
-                R, info = run_half(P[sel], mask, R0h, d, cap, kr_, tau0)
+                R, info = run_half(P[sel], mask, R0h, d, cap, kr_, tau0, half_angle=half_angle_of(man))
                 info.update(sinfo)
                 info.update(**({} if not getattr(kr_, "restart_best", False) else dict(restart_best=True, restarts=kr_.restarts)))
                 info.update(k_ratchet=dict(kr_args, **kr_.state()), K_end=int(kr_.K),
@@ -343,8 +347,7 @@ def main():
                     np.save(d / "start_tau.npy", tau0)
                 if _datasets.REAL[name]["save_relative_poses"]:   # started from a stored alignment (io/datasets.json)
                     np.save(d / "final_R_rel_aligned.npy", np.einsum("nji,njk->nik", R0_all[sel], np.asarray(R)))
-                from sfsc_refine.geometry import wedge_masks as mm
-                info["half_angle_deg"] = mm.HALF_ANGLE_DEG
+                info["half_angle_deg"] = half_angle_of(man)
                 r = dict(cluster=0, half=h, method=folder, dataset=name, n=len(sel), particle_index_within_cluster=sel.tolist(),
                          ids=[man["particles"][i] for i in sel], wall_minutes=(time.time() - t0) / 60, shared_machine=True, **info)
                 oc.dump(d / "record.json", r)

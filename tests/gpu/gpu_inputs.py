@@ -1,7 +1,9 @@
 """Inputs and helpers shared by tests/gpu/test_gpu_objective.py and tests/gpu/make_reference_values.py.
 
 Everything here uses only what the package had both at commit ea1eec1 (where the stored reference values were made) and now, so
-that the generator can run against the old code and the tests against the current code with the same inputs."""
+that the generator can run against the old code and the tests against the current code with the same inputs. `trajectory`
+gives the run settings as RunSettings (objective.settings, since 11 Dec 2026) when the package has it, else as the module
+settings the code had before."""
 import os
 
 import numpy as np
@@ -48,7 +50,7 @@ def ones_mask(D):
 
 def weight_volumes(s, n, seed):
     """Smooth, positive, anisotropic weight volumes on RELION's even box s (index s // 2 is zero frequency), different per
-    particle, all well above WEPS x max inside the shells used, so the counted-voxel set does not change in a difference."""
+    particle, all well above weps x max inside the shells used, so the counted-voxel set does not change in a difference."""
     rng = np.random.default_rng(seed)
     g = np.arange(s, dtype=np.float64) - s // 2
     Z, Y, X = np.meshgrid(g, g, g, indexing="ij")
@@ -78,7 +80,8 @@ def pose_diff_deg(R1, R2):
 
 def trajectory(name, outdir):
     """Reference trajectory `name` (TRAJECTORIES) with the package on the path: optimise.passes on TRAJECTORY_CASE with the
-    pipelines' switches (real_data.FAST_VARIANT) and a fixed K. The module settings it needs are set here and restored after.
+    pipelines' switches (real_data.FAST_VARIANT) and a fixed K, with its run settings (RunSettings; on code without it, the module
+    settings, set here and restored after).
     Returns dict(R, tau, accepted per pass, J_start / J_end per pass, J_steps: J at the start and after every accepted step of
     every pass, in order)."""
     import json
@@ -87,6 +90,22 @@ def trajectory(name, outdir):
     from sfsc_refine.pipelines import real_data
     c, t = TRAJECTORY_CASE, TRAJECTORIES[name]
     P, _, R0, tau0 = synthetic(c["D"], c["n"], c["seed"], shift_sd=c["shift_sd"])
+    try:
+        from sfsc_refine.objective.settings import RunSettings
+    except ImportError:                                  # the package before 11 Dec 2026 (module settings)
+        RunSettings = None
+    if RunSettings is not None:
+        kw = {}
+        if t["code"] == "stream":
+            kw.update(sbatch=5, gbatch=3)
+        if t["wvol"]:
+            s = c["D"] - 1
+            kw.update(weight_volumes=weight_volumes(s, c["n"], c["seed"] + 1), wscale=s / (s + 1.0), host_float32=True)
+            P = P.astype(np.float32)
+        R, tau, info = tp.passes(P, ones_mask(c["D"]), R0, tau0, str(outdir), c["K"], cap=c["cap"], max_passes=c["max_passes"],
+                                 log=lambda m: None, recenter=True, variant=dict(real_data.FAST_VARIANT), code=t["code"],
+                                 settings=RunSettings(**kw))
+        return _trajectory_result(R, tau, info, outdir)
     saved = dict(HOST_FLOAT32=tp.HOST_FLOAT32, WVOL=ss.WVOL, WSCALE=ss.WSCALE, SBATCH=ss.SBATCH, GBATCH=ss.GBATCH)
     try:
         if t["code"] == "stream":
@@ -100,6 +119,11 @@ def trajectory(name, outdir):
     finally:
         tp.HOST_FLOAT32 = saved["HOST_FLOAT32"]
         ss.WVOL, ss.WSCALE, ss.SBATCH, ss.GBATCH = saved["WVOL"], saved["WSCALE"], saved["SBATCH"], saved["GBATCH"]
+    return _trajectory_result(R, tau, info, outdir)
+
+
+def _trajectory_result(R, tau, info, outdir):
+    import json
     J = []
     for ps in range(1, len(info) + 1):
         logs = json.load(open(os.path.join(str(outdir), f"pass{ps}", "algorithm_logs.json")))

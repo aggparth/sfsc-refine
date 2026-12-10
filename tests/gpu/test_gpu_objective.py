@@ -20,7 +20,8 @@ modules; they are recorded in its maths log and work log):
      cosine >= 0.95 per particle at box 41. A sign, frame or factor error gives errors of order 100 %.
   4. objective.stream against objective.gpu (stream batches of 5 particles, gradient batches of 3): J and gradients to
      relative 1e-11 (measured 2.7e-15).
-  5. objective.stream in weight-volume mode (WVOL, the RELION 5 External job's mode) against central finite differences:
+  5. objective.stream in weight-volume mode (RunSettings.weight_volumes, the RELION 5 External job's mode) against central
+     finite differences:
      shifts relative 1e-5, rotations relative 5 % and cosine >= 0.95 (measured 0.69 % at box 41).
   6. An end-to-end run of optimise.passes (the routine the pipelines call) with code "gpu" and "stream", the pipelines' switches
      (real_data.FAST_VARIANT), two passes with re-centring: finite orthonormal poses and finite shifts; every accepted step
@@ -42,7 +43,8 @@ modules; they are recorded in its maths log and work log):
      rest is KRatchet's own code), gpu and stream: the rise is logged at the same step with the same K; the re-scored J
      differs from the step's J (new shells); the streamed run's re-scored J equals the gpu run's (relative 1e-10), and the poses
      agree within 1e-6 deg / voxels. Until 10 Dec 2026 a rise reached objective.gpu's shells only: the streamed run kept the old
-     shells and its re-scored J equalled the step's J.
+     shells and its re-scored J equalled the step's J. Since 11 Dec 2026 the run settings (shells, batch sizes, weight volumes)
+     travel with the objective (objective.settings.RunSettings) and a rise calls Objective.set_shells.
 
 Run:  pip install -e ".[gpu,test]"  then  python -m pytest -q tests/gpu   (add -s to see the measured differences).
 """
@@ -90,14 +92,10 @@ def right_perturb(R, i, w):
 
 
 @pytest.fixture
-def shells(monkeypatch):
-    """Sets SHELLS (1, K + 1) of the two objective modules for one test, as optimise.passes.run_pass does."""
-    def set_k(K):
-        for m in (sg, ss):
-            monkeypatch.setattr(m, "SHELLS", (1, K + 1))
-            if hasattr(m, "SHELL_W"):
-                monkeypatch.setattr(m, "SHELL_W", None)
-    return set_k
+def shells():
+    """RunSettings on shells 1..K (as optimise.passes.run_pass gives each pass), with any other settings as keywords."""
+    from sfsc_refine.objective.settings import RunSettings
+    return lambda K, **kw: RunSettings(shells=(1, K + 1), **kw)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------
@@ -111,7 +109,7 @@ def soft_wedge_numpy(D, R, h=1.0):
     Z, Y, X = np.meshgrid(g, g, g, indexing="ij")
     q = np.asarray(R, dtype=np.float64) @ np.stack([Z.ravel(), Y.ravel(), X.ravel()])
     a0, a2 = np.abs(q[0]), np.abs(q[2])
-    d = np.sqrt(a0 * a0 + a2 * a2) * (np.arctan2(a0, a2) - math.radians(mm.HALF_ANGLE_DEG))
+    d = np.sqrt(a0 * a0 + a2 * a2) * (np.arctan2(a0, a2) - math.radians(mm.DEFAULT_HALF_ANGLE_DEG))
     t = np.clip((d + h) / (2 * h), 0, 1)
     w = (0.5 + 0.5 * np.cos(np.pi * t)) * (np.sqrt((q * q).sum(0)) <= mm.R_MAX)
     return w.reshape((D,) * 3).astype(np.float32)
@@ -152,9 +150,9 @@ def sfsc_numpy(P, R, tau, K):
 def test_gpu_value_matches_numpy_definition(shells):
     """objective.gpu's J and per-shell zeta equal an independent NumPy evaluation (rotation by scipy on the CPU)."""
     D, n, K = 25, 12, 10
-    shells(K)
+    rs = shells(K)
     P, _, R, tau = synthetic(D, n, 11)
-    obj = sg.Objective(P, ones_mask(D), grad_fields="rotated")
+    obj = sg.Objective(P, ones_mask(D), grad_fields="rotated", settings=rs)
     assert obj.W.h == 1.0                        # the soft-wedge half width soft_wedge_numpy assumes
     J, st = obj.evaluate(R, tau=tau)
     Jn, zn = sfsc_numpy(P, R, tau, K)
@@ -176,12 +174,12 @@ def test_gpu_matches_cpu_rotation_values(shells):
     by scipy; stored values) give the same J, rotation gradient and shift gradient: the GPU rotator is meant to repeat the CPU
     rotator's arithmetic."""
     c = CPU_ROTATION_CASE
-    shells(c["K"])
+    rs = shells(c["K"])
     P, _, R, tau = synthetic(c["D"], c["n"], c["seed"])
     ref = reference()
     assert np.array_equal(R, ref["case_R"]) and np.array_equal(tau, ref["case_tau"]), "the synthetic inputs changed"
     assert rel(P.sum(), ref["case_P_sum"]) <= 1e-12 and rel((P ** 2).sum(), ref["case_P_sumsq"]) <= 1e-12, "the particles changed"
-    og = sg.Objective(P, ones_mask(c["D"]), grad_fields="rotated")
+    og = sg.Objective(P, ones_mask(c["D"]), grad_fields="rotated", settings=rs)
     Jg, stg = og.evaluate(R, tau=tau)
     gg, tg = og.gradient(R, stg, tau)
     e = dict(J=abs(Jg - float(ref["cpu_rotation_J"])) / abs(float(ref["cpu_rotation_J"])), rot=rel(gg, ref["cpu_rotation_grad_rot"]),
@@ -225,9 +223,9 @@ def check_against_fd(label, g_rot, g_t, fr, ft):
 def test_gpu_gradient_against_finite_differences(shells):
     """objective.gpu's rotation and shift gradients against central differences of its own J (valid voxels held fixed)."""
     D, n, K = 41, 8, 14
-    shells(K)
+    rs = shells(K)
     P, _, R, tau = synthetic(D, n, 13)
-    obj = sg.Objective(P, ones_mask(D), grad_fields="rotated")
+    obj = sg.Objective(P, ones_mask(D), grad_fields="rotated", settings=rs)
     _, st = obj.evaluate(R, tau=tau)
     g_rot, g_t = obj.gradient(R, st, tau)
     ok = (st["res"]["mask_sum"] >= 2) & (obj.S.shell_idx >= 0)
@@ -236,19 +234,16 @@ def test_gpu_gradient_against_finite_differences(shells):
     check_against_fd("gpu finite differences", g_rot[idx], g_t[idx], fr, ft)
 
 
-def test_stream_weight_volume_gradient_against_finite_differences(shells, monkeypatch):
-    """objective.stream with per-particle weight volumes (WVOL; RELION 5 pseudo-subtomograms, the External job's mode): the
+def test_stream_weight_volume_gradient_against_finite_differences(shells):
+    """objective.stream with per-particle weight volumes (RunSettings.weight_volumes; RELION 5 pseudo-subtomograms, the External
+    job's mode): the
     rotation gradient (including the weight volume's rotation, a central difference of its interpolant) and the shift gradient
     against central differences of J."""
     D, n, K = 41, 8, 14
     s = D - 1
-    shells(K)
     P, _, R, tau = synthetic(D, n, 14)
-    monkeypatch.setattr(ss, "WVOL", weight_volumes(s, n, 15))
-    monkeypatch.setattr(ss, "WSCALE", s / (s + 1.0))
-    monkeypatch.setattr(ss, "SBATCH", 5)
-    monkeypatch.setattr(ss, "GBATCH", 3)
-    obj = ss.Objective(P, ones_mask(D), grad_fields="rotated")
+    rs = shells(K, weight_volumes=weight_volumes(s, n, 15), wscale=s / (s + 1.0), sbatch=5, gbatch=3)
+    obj = ss.Objective(P, ones_mask(D), grad_fields="rotated", settings=rs)
     assert obj.vol
     J0, st = obj.evaluate(R, tau=tau)
     assert np.isfinite(J0) and J0 > 0
@@ -261,16 +256,13 @@ def test_stream_weight_volume_gradient_against_finite_differences(shells, monkey
 # ---------------------------------------------------------------------------------------------------------------------------
 # 4: the streamed objective against the GPU-resident one
 # ---------------------------------------------------------------------------------------------------------------------------
-def test_stream_matches_gpu(shells, monkeypatch):
+def test_stream_matches_gpu(shells):
     """objective.stream (particles streamed through the GPU in batches) gives the same J and gradients as objective.gpu (all
     particles resident); 13 particles in stream batches of 5 and gradient batches of 3, so batch edges are crossed."""
     D, n, K = 25, 13, 10
-    shells(K)
-    monkeypatch.setattr(ss, "SBATCH", 5)
-    monkeypatch.setattr(ss, "GBATCH", 3)
     P, _, R, tau = synthetic(D, n, 16)
-    og = sg.Objective(P, ones_mask(D), grad_fields="rotated")
-    os_ = ss.Objective(P, ones_mask(D), grad_fields="rotated")
+    og = sg.Objective(P, ones_mask(D), grad_fields="rotated", settings=shells(K))
+    os_ = ss.Objective(P, ones_mask(D), grad_fields="rotated", settings=shells(K, sbatch=5, gbatch=3))
     assert not os_.vol
     Jg, stg = og.evaluate(R, tau=tau)
     Js, sts = os_.evaluate(R, tau=tau)
@@ -368,9 +360,9 @@ def test_gpu_repeatability(shells, tmp_path):
     """The same evaluation and gradient twice, gradient batches of 1 and of 8, and two 6-step runs of objective.gpu.run from
     the same start: equal within the bounds in the module docstring (the GPU's addition order may vary)."""
     D, n, K = 25, 12, 10
-    shells(K)
+    rs = shells(K)
     P, _, R, tau = synthetic(D, n, 18)
-    obj = sg.Objective(P, ones_mask(D), grad_fields="rotated")
+    obj = sg.Objective(P, ones_mask(D), grad_fields="rotated", settings=rs)
     J1, st1 = obj.evaluate(R, tau=tau)
     J2, st2 = obj.evaluate(R, tau=tau)
     g1, t1 = obj.gradient(R, st1, tau)
@@ -387,7 +379,7 @@ def test_gpu_repeatability(shells, tmp_path):
         d = tmp_path / f"run{r}"
         d.mkdir()
         runs.append(sg.run(P, ones_mask(D), R, str(d), maxIter=6, log=lambda m: None, variant=variant, tau_start=tau,
-                           return_tau=True))
+                           return_tau=True, settings=rs))
     (Ra, va, _, ka, ta_), (Rb, vb, _, kb, tb) = runs
     dR, dt = pose_diff_deg(Ra, Rb), float(np.abs(ta_ - tb).max())
     print(f"[repeat] two 6-step runs: {ka} and {kb} accepted; poses {dR:.2e} deg, shifts {dt:.2e} voxels; "

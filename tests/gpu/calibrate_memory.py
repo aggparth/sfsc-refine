@@ -83,30 +83,23 @@ class PeakPool:
 
 def measure(peak, code, D, n, gbatch, sbatch=40, wvol=False, cache_particles=0):
     """Peak pool bytes (above what was in use before) over one pass of STEPS accepted steps on the objective `code`."""
-    from sfsc_refine.objective import gpu as sg
-    from sfsc_refine.objective import stream as ss
+    from sfsc_refine.objective.settings import RunSettings
     from sfsc_refine.optimise import passes as tp
     from sfsc_refine.pipelines import real_data
     P, _, R, tau = gi.synthetic(D, n, 31)
     K = D // 2 - 2
-    mod = sg if code == "gpu" else ss
-    saved = dict(GBATCH=mod.GBATCH, SBATCH=ss.SBATCH, WVOL=ss.WVOL, WSCALE=ss.WSCALE, CACHE_GB=ss.CACHE_GB)
-    try:
-        mod.GBATCH = gbatch
-        if code == "stream":
-            ss.SBATCH = sbatch
-            ss.CACHE_GB = cache_particles * 8 * (2 * D) ** 3 / 2 ** 30
-            if wvol:
-                s = D - 1
-                ss.WVOL, ss.WSCALE = gi.weight_volumes(s, n, 32), s / (s + 1.0)
-        with tempfile.TemporaryDirectory(prefix="calib_") as d:
-            peak.reset()
-            base = peak.peak
-            tp.run_pass(P, gi.ones_mask(D), R, tau, d, K, STEPS, dict(real_data.FAST_VARIANT), code, log=lambda m: None)
-            used = peak.peak - base
-    finally:
-        mod.GBATCH = saved["GBATCH"]
-        ss.SBATCH, ss.WVOL, ss.WSCALE, ss.CACHE_GB = saved["SBATCH"], saved["WVOL"], saved["WSCALE"], saved["CACHE_GB"]
+    kw = dict(gbatch=gbatch)
+    if code == "stream":
+        kw.update(sbatch=sbatch, cache_gb=cache_particles * 8 * (2 * D) ** 3 / 2 ** 30)
+        if wvol:
+            s = D - 1
+            kw.update(weight_volumes=gi.weight_volumes(s, n, 32), wscale=s / (s + 1.0))
+    with tempfile.TemporaryDirectory(prefix="calib_") as d:
+        peak.reset()
+        base = peak.peak
+        tp.run_pass(P, gi.ones_mask(D), R, tau, d, K, STEPS, dict(real_data.FAST_VARIANT), code, log=lambda m: None,
+                    settings=RunSettings(**kw))
+        used = peak.peak - base
     peak.reset()
     return used
 

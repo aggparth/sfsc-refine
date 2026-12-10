@@ -21,21 +21,23 @@ F(R xi), so its mask is W(R xi).
         unbiased correction; it is kept so that the formula is the one used everywhere else.)
 
 `WedgeMasks(D, soft_halfwidth)` computes the 'ana' and 'soft' masks on the GPU (`weights` for one pose, `for_poses` for many,
-which also serves 'cur' from the file mask); HALF_ANGLE_DEG and R_MAX are the wedge half-angle and the radius limit above.
+which also serves 'cur' from the file mask); half_angle (RunSettings.half_angle, default DEFAULT_HALF_ANGLE_DEG) and R_MAX are the
+wedge half-angle and the radius limit above.
 """
 import math
 import os
 
 import numpy as np
 from sfsc_refine import config
+from sfsc_refine.objective.settings import guard
 
 
-HALF_ANGLE_DEG = 60.0
+DEFAULT_HALF_ANGLE_DEG = 60.0     # the ribosome data; a data set's manifest may give another (RunSettings.half_angle)
 R_MAX = 45.5
 
 
 class WedgeMasks:
-    def __init__(self, D, soft_halfwidth=1.0):
+    def __init__(self, D, soft_halfwidth=1.0, half_angle=None):
         import cupy as cp
         self.cp = cp
         self.D = D
@@ -44,6 +46,7 @@ class WedgeMasks:
         Z, Y, X = cp.meshgrid(g, g, g, indexing="ij")
         self.xi = cp.stack([Z.ravel(), Y.ravel(), X.ravel()])
         self.h = soft_halfwidth
+        self.half_angle = DEFAULT_HALF_ANGLE_DEG if half_angle is None else float(half_angle)
 
     def weights(self, R, kind):
         """Mask for one pose R: int8 {0,1} for 'ana', float32 [0,1] for 'soft'."""
@@ -52,7 +55,7 @@ class WedgeMasks:
         rad = cp.sqrt((q * q).sum(0))
         a0, a2 = cp.abs(q[0]), cp.abs(q[2])
         ang = cp.arctan2(a0, a2)                       # 0 on the xi_2 axis
-        th = math.radians(HALF_ANGLE_DEG)
+        th = math.radians(self.half_angle)
         inside_r = rad <= R_MAX
         if kind == "ana":
             w = (ang <= th + 1e-12) & inside_r
@@ -88,6 +91,9 @@ def self_test():
     print(f"soft wedge: {(s >= 0.5).sum()} voxels >= 0.5 vs {m.sum()} in the file; "
           f"{int(((s > 0) & (s < 1)).sum())} fractional")
     assert (a != m).sum() == 0
+
+
+guard(__import__("sys").modules[__name__])   # the old module settings raise (objective.settings.MOVED)
 
 
 if __name__ == "__main__":

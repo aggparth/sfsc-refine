@@ -154,9 +154,7 @@ def test_kratchet_lines_parse(tmp_path, monkeypatch):
     """The [dynamic K] lines that Dynamic K prints (K0, a check, waiting for the other half, waiting for the GPU turn) are read
     (the [kr] lines of logs written until 10 Dec 2026: pipeline_log above)."""
     from sfsc_refine.k_selection import kratchet as krm
-    from sfsc_refine.objective import gpu as sg
     import test_kratchet as tk
-    monkeypatch.setattr(sg, "SHELLS", (1, 2))
     got = []
     kr = tk.ratchet(tmp_path, log=got.append)
     kr.set_initial(10, np.arange(5), np.ones(5), dict(rule="test start"))

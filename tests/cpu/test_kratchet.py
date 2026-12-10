@@ -40,63 +40,79 @@ def stub(kr, values):
     kr.measure = measure
 
 
+class FakeObjective:
+    """Stands in for a running objective (objective.gpu / objective.stream Objective): the shells KRatchet.apply sets."""
+
+    def __init__(self, shell_range=(1, 2)):
+        self.shell_range = shell_range
+
+    def set_shells(self, K):
+        self.shell_range = (1, int(K) + 1)
+
+
 @pytest.fixture
-def shells(monkeypatch):
-    from sfsc_refine.objective import gpu as sg
-    monkeypatch.setattr(sg, "SHELLS", (1, 2))    # restored after the test
-    return sg
+def shells():
+    return FakeObjective()
 
 
 def test_k_only_rises_and_the_shells_follow(tmp_path, shells):
     kr = ratchet(tmp_path)
     kr.set_initial(10, np.arange(5), np.ones(5), dict(rule="test start"))
     assert (kr.K, kr.seq, len(kr.history)) == (10, 1, 1)
+    kr.objective = shells                         # as objective.gpu.run / objective.stream.run do for the pass
     stub(kr, [12, 11, 12, 15])
     R, tau = np.tile(np.eye(3), (3, 1, 1)), np.zeros((3, 3))
-    assert kr.check(R, tau) is True and kr.K == 12 and shells.SHELLS == (1, 13)
-    assert kr.check(R, tau) is False and kr.K == 12 and shells.SHELLS == (1, 13)          # K_new 11: K stays
+    assert kr.check(R, tau) is True and kr.K == 12 and shells.shell_range == (1, 13)
+    assert kr.check(R, tau) is False and kr.K == 12 and shells.shell_range == (1, 13)      # K_new 11: K stays
     assert kr.check(R, tau, final=True) is False and kr.K == 12                            # converged at this K
-    assert kr.check(R, tau, final=True) is True and kr.K == 15 and shells.SHELLS == (1, 16)
+    assert kr.check(R, tau, final=True) is True and kr.K == 15 and shells.shell_range == (1, 16)
     assert [(e["seq"], e["K_new"], e["K"], e.get("final", False)) for e in kr.history] == \
         [(0, 10, 10, False), (1, 12, 12, False), (2, 11, 12, False), (3, 12, 12, True), (4, 15, 15, True)]
     assert all("saturated" not in e for e in kr.history)
 
 
-def test_a_rise_goes_to_the_objective_that_runs(tmp_path, shells):
-    """With an objective named (as optimise.passes.run_pass does for each pass), a rise sets that objective's shells, not
-    objective.gpu's (until 10 Dec 2026 a streamed run kept its pass's starting shells after a rise)."""
-    import types
+def test_a_rise_goes_to_the_objective_that_runs(tmp_path):
+    """A rise sets the running objective's shells (Objective.set_shells); with no objective running (between passes) nothing
+    is set and the next pass starts at K (until 10 Dec 2026 a rise set objective.gpu's module shells only, so a streamed run
+    kept its pass's starting shells)."""
     kr = ratchet(tmp_path)
     kr.set_initial(10, np.arange(5), np.ones(5), dict(rule="test start"))
-    running = types.SimpleNamespace(SHELLS=(1, 11))
+    running = FakeObjective((1, 11))
     kr.objective = running
-    stub(kr, [12])
-    assert kr.check(np.tile(np.eye(3), (3, 1, 1)), np.zeros((3, 3))) is True
-    assert running.SHELLS == (1, 13) and shells.SHELLS == (1, 2)
+    stub(kr, [12, 14])
+    R, tau = np.tile(np.eye(3), (3, 1, 1)), np.zeros((3, 3))
+    assert kr.check(R, tau) is True and running.shell_range == (1, 13)
+    kr.objective = None                           # the pass ended (optimise.passes.run_pass)
+    assert kr.check(R, tau) is True and kr.K == 14 and running.shell_range == (1, 13)
 
 
-def test_run_pass_names_its_objective_to_the_ratchet(tmp_path, monkeypatch, shells):
-    """optimise.passes.run_pass with code "stream" and a ratchet: a rise inside the pass reaches objective.stream's shells
-    while the pass runs; afterwards the module's shells are restored and the ratchet names no objective."""
+def test_run_pass_gives_its_objective_the_pass_settings(tmp_path, monkeypatch):
+    """optimise.passes.run_pass with code "stream" and a ratchet: the objective's run gets the caller's settings on the pass's
+    shells 1..K (the caller's settings unchanged), a rise inside the pass reaches the objective that the run named, and
+    afterwards the ratchet names no objective."""
     import sys
     import types
+    from sfsc_refine.objective.settings import RunSettings
     from sfsc_refine.optimise import passes as tp
     seen = {}
 
-    def run(P, mask, R0, outdir, maxIter, log, variant, tau_start, return_tau, ckpt, k_update):   # the objective's run
-        seen["start"] = fake.SHELLS
+    def run(P, mask, R0, outdir, maxIter, log, variant, tau_start, return_tau, ckpt, settings, k_update):   # the objective's run
+        obj = FakeObjective(settings.shells)
+        k_update.objective = obj                      # as objective.gpu.run / objective.stream.run
+        seen.update(start=obj.shell_range, sbatch=settings.sbatch)
         k_update.K = 9                                # as KRatchet.check after a rise
         k_update.apply()
-        seen["after_rise"] = fake.SHELLS
+        seen["after_rise"] = obj.shell_range
         return R0, [0.0, 1.0], 1.0, 1, np.zeros((len(R0), 3))
-    fake = types.SimpleNamespace(SHELLS=(1, 46), run=run)
+    fake = types.SimpleNamespace(run=run)
     monkeypatch.setitem(sys.modules, "sfsc_refine.objective.stream", fake)
     kr = ratchet(tmp_path)
     kr.K = 7
+    given = RunSettings(sbatch=10)
     tp.run_pass(np.zeros((3, 5, 5, 5)), None, np.tile(np.eye(3), (3, 1, 1)), None, tmp_path / "p", 7, 4, {}, "stream",
-                log=lambda m: None, k_update=kr)
-    assert seen == {"start": (1, 8), "after_rise": (1, 10)}
-    assert fake.SHELLS == (1, 46) and kr.objective is None and shells.SHELLS == (1, 2)
+                log=lambda m: None, k_update=kr, settings=given)
+    assert seen == {"start": (1, 8), "sbatch": 10, "after_rise": (1, 10)}
+    assert given.shells == (1, 46) and kr.objective is None
 
 
 def test_due_every_n_and_fixed_k(tmp_path):
@@ -120,8 +136,9 @@ def test_state_round_trip_and_earlier_checkpoints(tmp_path, shells):
     st = kr.state()
     assert set(st) == {"K", "seq", "history", "H_reg"}
     other = ratchet(tmp_path, half="B")
+    other.objective = shells                      # a run resumed from its checkpoint: the restored K reaches its objective
     other.restore(st)
-    assert (other.K, other.seq, len(other.history)) == (13, 2, 2) and shells.SHELLS == (1, 14)
+    assert (other.K, other.seq, len(other.history)) == (13, 2, 2) and shells.shell_range == (1, 14)
     # a checkpoint of the earlier code for the same method (no weights, never saturated) still restores
     other.restore(dict(st, w=None, same=1, saturated=False))
     assert other.K == 13

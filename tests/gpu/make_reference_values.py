@@ -14,6 +14,8 @@ Run once on a machine with a CUDA GPU and the GPU free, with the package at comm
 on the path and this script from the current tree:
     git worktree add <dir> ea1eec1          (or any clone checked out at ea1eec1)
     PYTHONPATH=<dir>/src python tests/gpu/make_reference_values.py tests/data/gpu_reference.npz
+(The module settings set below are those of that commit; since 11 Dec 2026 the package carries them in RunSettings, and
+gpu_inputs.trajectory uses whichever the package on the path has.)
 """
 import json
 import os

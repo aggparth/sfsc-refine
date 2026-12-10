@@ -18,7 +18,7 @@ What it does:
      The two halves run as two processes (each waits for the other at every check) that take turns on the GPU.
      Other options: --dynamic_k_every 0 (K0 kept for the whole run; the halves then run one after the other), --k N (a fixed
      K). The log calls the halves "half A (RELION half 1)" and "half B (RELION half 2)".
-  3. each half on the GPU with the streamed objective in weight-volume mode (`objective.stream`, WVOL):
+  3. each half on the GPU with the streamed objective in weight-volume mode (`objective.stream`, RunSettings.weight_volumes):
      `optimise.passes.passes` (code "stream"), with FAST_VARIANT below and translations on;
   4. writes <o>/particles.star (the input star with the six pose columns replaced), <o>/optimisation_set.star (when the input has
      one next to it or --opt_set is given), RELION_OUTPUT_NODES.star, and RELION_JOB_EXIT_SUCCESS (or _FAILURE with the error in
@@ -51,15 +51,6 @@ HALF_NAME = {1: "A", 2: "B"}                     # kratchet's names of the two h
 def half_label(h):
     """The half's name in the log: "half A (RELION half 1)" ("half 1" in logs written until 10 Dec 2026)."""
     return f"half {HALF_NAME[h]} (RELION half {h})"
-
-
-class StreamRatchet(krm.KRatchet):
-    """KRatchet whose `apply` puts the new K into `objective.stream`. `KRatchet.apply` sets the SHELLS of `objective.gpu`, but the
-    External job runs `objective.stream`, which reads its own SHELLS (a rise of K would be recorded but not used)."""
-
-    def apply(self):
-        from sfsc_refine.objective import stream as ss
-        ss.SHELLS = (1, int(self.K) + 1)
 
 
 def args_of(argv):
@@ -162,8 +153,8 @@ def make_relion_work(ps, out):
 
 
 def ram_need_gb(n, D, s, max_passes=1):
-    """Host memory (GB) of one half's arrays with `optimise.passes.HOST_FLOAT32`: particles float32 on our box D^3, weight volumes
-    s^3 float32, and from pass 2 on one float32 re-centred copy of the particles; x 1.22 for the rest. Without HOST_FLOAT32 the
+    """Host memory (GB) of one half's arrays with RunSettings.host_float32: particles float32 on our box D^3, weight volumes
+    s^3 float32, and from pass 2 on one float32 re-centred copy of the particles; x 1.22 for the rest. Without host_float32 the
     particles also have a float64 copy in passes(), about 50 MB per particle at D = 145 (float32 particles + float64 copy + weight
     volumes). run_one_half records each half's peak (peak_rss_gb). The factor 1.22 is the measured ratio of peak memory to the
     arrays for one pass on bin-2 data: 1.218 (half 1, 1667 particles, 45.64 GB) and 1.215 (half 2, 1764 particles, 48.17 GB)."""
@@ -188,14 +179,15 @@ def load_half(ps, sel, D, s):
     return P, W
 
 
-def stream_setup(a, s):
-    from sfsc_refine.objective import stream as ss
-    ss.SBATCH = int(a.get("sbatch", 40))
-    ss.GBATCH = int(a.get("gbatch", 8))                         # particles per gradient batch (memory only; each particle's
-                                                                # gradient is computed on its own, so the values do not change)
-    ss.WSCALE = s / (s + 1.0)
-    ss.WEPS = float(a.get("weps", 1e-3))
-    return ss
+def stream_settings(a, s, W):
+    """One half's run settings (objective.settings.RunSettings): particles per stream batch; particles per gradient batch (memory
+    only; each particle's gradient is computed on its own, so the values do not change); the weight volumes W on RELION's even
+    box s (scale s / (s + 1)) and their threshold; the particles float32 on the host (no float64 copy). Until 11 Dec 2026 these
+    were set on objective.stream and optimise.passes, and K on objective.stream by StreamRatchet; KRatchet now sets the running
+    objective's shells itself."""
+    from sfsc_refine.objective.settings import RunSettings
+    return RunSettings(sbatch=int(a.get("sbatch", 40)), gbatch=int(a.get("gbatch", 8)), weight_volumes=W, wscale=s / (s + 1.0),
+                       weps=float(a.get("weps", 1e-3)), host_float32=True)
 
 
 def run_one_half(a, out, h, K0, k0rec, ks, log):
@@ -208,26 +200,24 @@ def run_one_half(a, out, h, K0, k0rec, ks, log):
     halves = ps.halves()
     R_all, tau_all = ps.poses()
     sel = np.where(halves == h)[0]
-    ss = stream_setup(a, s)
     t0 = time.time()
     P, W = load_half(ps, sel, D, s)
-    ss.WVOL = W
+    settings = stream_settings(a, s, W)
     kr = None
     if ks["dynamic"]:
         ao = os.path.abspath(out)                             # absolute: kratchet runs RELION inside its own work folders
         sync = os.path.join(ao, "kr_sync")
-        kr = StreamRatchet(os.path.join(ao, f"half{h}", "kr"), ks["every"], sel, os.path.join(ao, "relion_work"), None, HALF_NAME[h],
-                           sync, D, log=log)
+        kr = krm.KRatchet(os.path.join(ao, f"half{h}", "kr"), ks["every"], sel, os.path.join(ao, "relion_work"), None, HALF_NAME[h],
+                          sync, D, log=log)
         kr.set_initial(K0, np.asarray(k0rec["j"]), np.asarray(k0rec["f"]), dict(k0rec["extra"]))
         if ks["gpu_turns"]:
             kr.turn = krm.GpuTurn(os.path.join(sync, "gpu.turn"), log=log)
     log(f"[{half_label(h)}] {len(sel)} particles loaded in {time.time() - t0:.0f} s; passes (K {K0}"
         + (f", Dynamic K between halves every {ks['every']} accepted steps" if kr is not None else ", fixed")
         + ", code stream, weight volumes)")
-    tf.HOST_FLOAT32 = True                                      # no float64 copy of the particles on the host
     R, tau, info = tf.passes(P, np.ones((D,) * 3, dtype=np.float32), R_all[sel], tau_all[sel], os.path.join(out, f"half{h}"), K0,
                              cap=int(a.get("cap", 3000)), max_passes=int(a.get("max_passes", 3)), log=log, recenter=True,
-                             variant=dict(FAST_VARIANT), code="stream", k_update=kr)
+                             variant=dict(FAST_VARIANT), code="stream", k_update=kr, settings=settings)
     info = dict(n=int(len(sel)), seconds=round(time.time() - t0, 1), info=info)
     import resource
     info["peak_rss_gb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2 ** 20, 2)   # KiB on Linux
@@ -237,7 +227,6 @@ def run_one_half(a, out, h, K0, k0rec, ks, log):
         info.update(K_end=int(kr.K), k_ratchet=kr.state())
         if getattr(kr, "turn", None) is not None:
             info["gpu_turns"] = dict(turns=kr.turn.turns, waited_s=round(kr.turn.waited, 1))
-    ss.WVOL = None
     return sel, R, tau, info
 
 

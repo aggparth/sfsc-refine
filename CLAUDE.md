@@ -37,10 +37,14 @@ machine, and how the student wants you to work. Details are in README.md and doc
   arm folders sfsc_<tag>); the CPU path and the experiment options the final method does not use removed.
 - Fixed on 10 Dec: with `--code=stream` (real-data and simulated pipelines) a rise of K inside a pass took effect only from
   the next pass. The External job was never affected (it had its own fix), so the Chlamydomonas runs are not affected.
-- Planned, not done (the student agreed 10 Dec; tell each step before starting it): settings carried by the objective
-  instead of module-wide switches; one objective core for the gpu and stream code; the planner choosing how to run by
-  default (`--code=auto`); a half stopping within 15 min when its partner has died; RELION through one helper without a
-  shell.
+- Done 11 Dec (phase 3 step 1): run settings travel with the objective (`objective.settings.RunSettings`: shells, batch
+  sizes, weight volumes, wedge half angle, float32 host copy); a K rise calls `Objective.set_shells` on the running
+  objective; `StreamRatchet` removed; the old module names (`objective.gpu.SHELLS`, `objective.stream.SBATCH`, ...) raise
+  with the setting to use. Numbers unchanged (before/after on one RTX 3090 within run-to-run noise); checkpoints of the
+  earlier code still resume.
+- Planned, not done (the student agreed 10 Dec; tell each step before starting it): one objective core for the gpu and
+  stream code; the planner choosing how to run by default (`--code=auto`); a half stopping within 15 min when its partner
+  has died; RELION through one helper without a shell.
 - Chlamydomonas: the RELION 5 pipeline (docs/data.md, "Chlamydomonas") was run on the old machines to bin-2
   pseudo-subtomograms (box 144, 3.82 Å per voxel, five tomograms: tomo24, 34, 35, 37, 50). The full run of ours as an
   External job on them was in progress on the old machine on 10 Dec: pass 1, about 190 accepted steps per half after

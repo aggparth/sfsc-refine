@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GPU-resident evaluation of the SFSC objective and its analytic gradient.
 
-Maximises J = sum_r g(eta_r) over the shells r in SHELLS (1..K, set for each pass by optimise.passes.run_pass; shell 0, the DC voxel, is excluded) with respect to a
+Maximises J = sum_r g(eta_r) over the shells r 1..K (RunSettings.shells, `objective.settings`, set for each pass by optimise.passes.run_pass; shell 0, the DC voxel, is excluded) with respect to a
 rotation R_i and a shift tau_i per particle, by gradient ascent with Adam (adaptive moment estimation) on SO(3) x R^3. Here
 eta_r is the per-shell signal-to-noise ratio of `objective.shell_sfsc` and zeta_r = eta_r / (2 + eta_r) the Fourier shell
 correlation (FSC) it implies, the shell-wise SFSC; g(eta) = zeta by default.
@@ -11,7 +11,7 @@ projection (`gauge_project`) and the driver `run`.
 Particle memory
   Everything is kept on the GPU (float64; the wedge weights float32): `GpuRotator` prepares every particle's spline coefficients once and keeps them,
   ((2D)^3 x 8 bytes per particle), and the rotated particles and the wedge weights of all n particles stay on the GPU between the
-  evaluation and the gradient. The gradient is evaluated in batches of GBATCH particles and stays on the GPU until one copy at the
+  evaluation and the gradient. The gradient is evaluated in batches of gbatch particles (RunSettings) and stays on the GPU until one copy at the
   end. `Objective.release_gpu` and `rebuild_gpu` free and rebuild the coefficients, so that two objectives can take turns on one
   GPU. `shift_volumes_gpu` shifts a set of volumes circularly by whole or fractional voxels on the GPU (host arrays in and out).
   `objective.stream` is the variant that streams the particles through the GPU; its numbers are the same.
@@ -30,8 +30,8 @@ Objective (per Fourier voxel xi, with the sphered particle u_i rotated by R_i, F
              zeta_r = eta_r / (2 + eta_r) (the formulas of `objective.shell_sfsc`, with the weights w_i in place of 0/1 masks).
   transform  VARIANT["transform"] selects the function g of eta_r that is summed: "sfsc" eta / (2 + eta) | "linear" eta |
              "log" log(1 + eta). The gradient's shell factor is g'(eta): 2 / (2 + eta)^2 | 1 | 1 / (1 + eta).
-  SHELL_W    None, or per-shell weights w_s (length >= SHELLS[1]): J = sum_s w_s g(eta_s) over SHELLS, and every shell's gradient
-             term is multiplied by w_s. SHELLS and SHELL_W are module settings that the callers set before a pass.
+  SHELL_W    None, or per-shell weights w_s (length >= the shells' end): J = sum_s w_s g(eta_s) over the shells, and every shell's gradient
+             term is multiplied by w_s. SHELL_W is a module setting that nothing in the package sets (always None).
   Not supported (the constructor asserts them off): point-group symmetry, soft poses, the per-particle noise term
   (sym_noise "particles"), grad_fields "stored", weights other than "current" and gate other than "hard". The code paths that
   implement them are retained but are not reachable.
@@ -73,7 +73,7 @@ Update (`run`)
              current K; rotations and J keep shells 1..K), freeze_after (no shift step after that many accepted steps) and rmax
              (every trial |tau_i - tau_start,i| is projected onto a ball of rmax voxels).
   k_update   None or a `k_selection.kratchet.KRatchet` (Dynamic K): at every due accepted step and at every stop it measures K
-             at the current poses with RELION and may raise SHELLS; the poses are then re-scored and that J becomes the acceptance
+             at the current poses with RELION and may raise K (Objective.set_shells); the poses are then re-scored and that J becomes the acceptance
              baseline (a rise at a stop cancels the stop).
   ckpt       a checkpoint file (`optimise.checkpoint`); every ckpt_every accepted steps the poses, shifts, both Adams' moments,
              step sizes, counters and J histories are saved, and a run started with an existing checkpoint of the same
@@ -92,20 +92,19 @@ import numpy as np
 
 from sfsc_refine.objective import shell_sfsc as oc
 from sfsc_refine.geometry import wedge_masks as mm
+from sfsc_refine.objective.settings import RunSettings, guard
 
 ARM = "os2o3"
 MASK_KIND = "soft"            # wedge weights in [0, 1] (geometry.wedge_masks)
 SPHERE_FRAC = 0.9
-SHELLS = (1, 46)
-SHELL_W = None   # None, or per-shell weights w_s (length >= SHELLS[1]); J = sum_s w_s g(eta_s) over SHELLS and every shell's
-                 # gradient term is multiplied by w_s (FSC-weighted objective). Set per pass by optimise.passes.run_pass.
+SHELL_W = None   # None, or per-shell weights w_s (length >= the shells' end); J = sum_s w_s g(eta_s) over the shells and every
+                 # shell's gradient term is multiplied by w_s (FSC-weighted objective). Nothing in the package sets it.
 ALPHA0 = 0.87 / 25
 N_HALVINGS = 11
 RHO1, RHO2, EPS = 0.91, 0.95, 1e-8
 VARIANT = dict(transport="coded", project_step=False, gate="hard", second_moment="component", weights="current",
                translation=False, grad_fields="stored", transform="sfsc", step_rule="reset", stop_rel=None)
 TRANSFORMS = ("sfsc", "linear", "log")
-GBATCH = 8                    # particles per batch in the batched gradient
 
 
 def upsample2_gpu(v):
@@ -203,13 +202,16 @@ def spectral_grad(u):
 
 class Objective:
     def __init__(self, P, mask, mask_kind=MASK_KIND, njobs=32, gradient_fields=True, weights=None, gate=None,
-                 grad_fields=None, transform=None, sphere_width=None, sym=None, sym_noise="copies", soft=None):
+                 grad_fields=None, transform=None, sphere_width=None, sym=None, sym_noise="copies", soft=None, settings=None):
         import cupy as cp
         self.cp = cp
         self.n, self.D = len(P), P.shape[-1]
         D = self.D
         self.S = oc.ShellSFSC(D)
-        self.W = mm.WedgeMasks(D)
+        self.settings = RunSettings() if settings is None else settings   # objective.settings
+        self.shell_range = tuple(self.settings.shells)  # shells lo..hi-1 (1..K); a rise of K inside a pass: set_shells
+        self.half_angle = float(self.settings.half_angle)
+        self.W = mm.WedgeMasks(D, half_angle=self.half_angle)
         self.kind = mask_kind
         self.weighted = mask_kind == "soft"
         self.weights = VARIANT["weights"] if weights is None else weights
@@ -232,7 +234,7 @@ class Objective:
         assert sym is None and soft is None and sym_noise == "copies", "sfsc_gpu: symmetry and soft poses are not ported"
         self.rot = GpuRotator(P, self.sph)              # coefficients and rotations on the GPU
         self._P = P                                     # kept on the host to rebuild the coefficients (rebuild_gpu)
-        self.gbatch = GBATCH
+        self.gbatch = int(self.settings.gbatch)
         # grad_fields "stored" (asserted off above): the gradient fields of every source, prepared once.
         self.gcoef = None
         if gradient_fields and self.grad_fields == "stored":
@@ -342,7 +344,7 @@ class Objective:
             del p, m, v, w, y
 
     def soft_estep(self, R, tau, state):
-        """Soft poses: the likelihood weights p_il = softmax_l(l_il), l_il = -1/2 sum over the valid voxels of shells SHELLS of
+        """Soft poses: the likelihood weights p_il = softmax_l(l_il), l_il = -1/2 sum over the valid voxels of the objective's shells of
         |y_il - w_il mu_-i|^2 / b_s, mu_-i = (T - U_i) / M (T, U_i, M with the current weights), b_s = the objective's noise term
         averaged over shell s (B_s / its valid voxels). Updates self.soft_p; returns the mean over particles of max_l p_il."""
         cp = self.cp
@@ -378,7 +380,7 @@ class Objective:
         cnt = np.bincount(cp.asnumpy(sidx[ok]), minlength=self.S.n_shells).astype(np.float64)
         bs = np.where(cnt > 0, np.asarray(sh["B"]) / np.maximum(cnt, 1), np.inf)
         keep = np.zeros(self.S.n_shells, dtype=bool)
-        keep[SHELLS[0]:SHELLS[1]] = True
+        keep[self.shell_range[0]:self.shell_range[1]] = True
         inv = cp.asarray(np.where(keep & np.isfinite(bs) & (bs > 0), 1.0 / np.where(bs > 0, bs, 1.0), 0.0))
         wv = cp.where(ok & (sidx >= 0), inv[cp.clip(sidx, 0, None)], 0.0)
         Md = cp.maximum(Msum, 1e-12)
@@ -434,11 +436,15 @@ class Objective:
         return cp.abs(sv) ** 2 - Q + D2
 
     # ---- evaluation -------------------------------------------------------
+    def set_shells(self, K):
+        """The objective's shells 1..K from now on (a rise of K inside a pass: k_selection.kratchet.KRatchet.apply)."""
+        self.shell_range = (1, int(K) + 1)
+
     def masks(self, R):
         """geometry.wedge_masks.WedgeMasks.weights(R, 'soft') for every pose, kept on the GPU (float32)."""
         cp = self.cp
         W, D = self.W, self.D
-        th = math.radians(mm.HALF_ANGLE_DEG)
+        th = math.radians(self.half_angle)
         out = cp.empty((len(R),) + (D,) * 3, dtype=cp.float32)
         for i, Ri in enumerate(R):
             q = cp.asarray(Ri) @ W.xi
@@ -531,7 +537,7 @@ class Objective:
         val = z if self.transform == "sfsc" else g_of(np.asarray(sh["eta"], dtype=np.float64), self.transform)
         if SHELL_W is not None:                                     # FSC-weighted shells
             val = np.asarray(val, dtype=np.float64) * np.asarray(SHELL_W, dtype=np.float64)[:len(val)]
-        return float(val[SHELLS[0]:SHELLS[1]].sum()), dict(P=Prot, M=M, res=res, zeta=z, P2=P2, sh=sh, U=U)
+        return float(val[self.shell_range[0]:self.shell_range[1]].sum()), dict(P=Prot, M=M, res=res, zeta=z, P2=P2, sh=sh, U=U)
 
     def sum_sq(self, M, bs=5):
         """P = sum_i m_i^2 per voxel (for the weights "noise" and "both")."""
@@ -589,7 +595,7 @@ class Objective:
         a0, a2 = cp.abs(q0), cp.abs(q2)
         rho = cp.sqrt(a0 * a0 + a2 * a2)
         safe = cp.where(rho > 0, rho, 1.0)
-        th = math.radians(mm.HALF_ANGLE_DEG)
+        th = math.radians(self.half_angle)
         phi = cp.arctan2(a0, a2)
         d = rho * (phi - th)
         h = self.W.h
@@ -626,7 +632,7 @@ class Objective:
         a0, a2 = cp.abs(q0), cp.abs(q2)
         rho = cp.sqrt(a0 * a0 + a2 * a2)
         safe = cp.where(rho > 0, rho, 1.0)
-        th = math.radians(mm.HALF_ANGLE_DEG)
+        th = math.radians(self.half_angle)
         phi = cp.arctan2(a0, a2)
         d = rho * (phi - th)
         h = self.W.h
@@ -683,7 +689,7 @@ class Objective:
         sh = S.shells(res)
         eta, B = sh["eta"], np.where(sh["B"] > 0, sh["B"], np.inf)
         fac = dg_of(np.asarray(eta, dtype=np.float64), self.transform)
-        lo, hi = SHELLS
+        lo, hi = self.shell_range
         si = cp.where(S.shell_idx >= 0, S.shell_idx, 0)
 
         def vox_w(hi_):
@@ -779,7 +785,7 @@ def adam_step_t(s, r, g, alpha, t, free=None):
 
 
 def run(P, mask, R_start, outdir, maxIter=100, maxRejectStreak=20, mask_kind=MASK_KIND,
-        log=print, variant=None, tau_start=None, alpha_t0=ALPHA_T0, return_tau=False, ckpt=None, ckpt_every=5, sphere_width=None, sym=None, sym_noise="copies", prior=None, shift_ctl=None, soft=None, k_update=None):
+        log=print, variant=None, tau_start=None, alpha_t0=ALPHA_T0, return_tau=False, ckpt=None, ckpt_every=5, sphere_width=None, sym=None, sym_noise="copies", prior=None, shift_ctl=None, soft=None, k_update=None, settings=None):
     """Runs the optimisation and returns (R, val_list, max_val_list, accepted), with tau as a fifth value if return_tau.
     P: particles (n, D, D, D); R_start: start rotations (n, 3, 3); mask is not used by this objective; outdir receives
     algorithm_logs.json. variant overrides VARIANT (module docstring); with variant["translation"] True, tau_start (n, 3 voxels,
@@ -795,8 +801,9 @@ def run(P, mask, R_start, outdir, maxIter=100, maxRejectStreak=20, mask_kind=MAS
     shift_ctl: None or dict with any of shells (the shift gradient over shells 1..shells only, or "half"), freeze_after (no shift
     step after that many accepted steps), rmax (every trial |tau_i - tau_start,i| clamped to rmax voxels).
     k_update: None or a k_selection.kratchet.KRatchet (Dynamic K); at every due accepted step (every N) and at every stop it
-    measures K at the current poses with RELION and may raise SHELLS; the current poses are then re-scored and that J becomes the
+    measures K at the current poses with RELION and may raise K (Objective.set_shells); the current poses are then re-scored and that J becomes the
     acceptance baseline (a rise at a stop cancels the stop); its state goes into the checkpoint.
+    settings: objective.settings.RunSettings (None: the defaults); the run's objective keeps it.
     sym, sym_noise, soft: not supported (Objective asserts sym None, sym_noise "copies" and soft None)."""
     import cupy as cp
     from sfsc_refine.optimise.so3 import so3_exp_map
@@ -804,7 +811,9 @@ def run(P, mask, R_start, outdir, maxIter=100, maxRejectStreak=20, mask_kind=MAS
     assert set(v) == set(VARIANT), v
     t0 = time.time()
     obj = Objective(P, mask, mask_kind, weights=v["weights"], gate=v["gate"], grad_fields=v["grad_fields"], transform=v["transform"],
-                    sphere_width=sphere_width, sym=sym, sym_noise=sym_noise, soft=soft)
+                    sphere_width=sphere_width, sym=sym, sym_noise=sym_noise, soft=soft, settings=settings)
+    if k_update is not None:                           # a rise of K in this run sets this objective's shells (KRatchet.apply),
+        k_update.objective = obj                       # also when a checkpoint resume below restores K; cleared by run_pass
     if k_update is not None and getattr(k_update, "turn", None) is not None:   # two halves take turns on the GPU
         # the ratchet frees and rebuilds the GPU arrays; optimise.passes.run_pass clears these at the pass end (otherwise they
         # keep each pass's objective alive)
@@ -816,7 +825,7 @@ def run(P, mask, R_start, outdir, maxIter=100, maxRejectStreak=20, mask_kind=MAS
             f"{free_r.shape[1]}, shift {free_t.shape[1]}")
     assert v["step_rule"] in ("reset", "grow")
     log(f"[ga] objective prepared in {time.time() - t0:.0f}s (arm {ARM}, mask {mask_kind}, "
-        f"shells {SHELLS[0]}-{SHELLS[1] - 1}, alpha0 {ALPHA0:.4f}; variant {v})")
+        f"shells {obj.shell_range[0]}-{obj.shell_range[1] - 1}, alpha0 {ALPHA0:.4f}; variant {v})")
     from sfsc_refine.optimise import checkpoint as ckpt_mod
     R = np.asarray(R_start, dtype=np.float64).copy()
     n = len(R)
@@ -828,10 +837,10 @@ def run(P, mask, R_start, outdir, maxIter=100, maxRejectStreak=20, mask_kind=MAS
     st_, rt_, alpha_t = (np.zeros((n, 3)), np.zeros((n, 3)), alpha_t0) if trans else (None, None, None)
     logs = {}
     val_list = max_val_list = None
-    fp = f"sfsc_gpu|n{n}|shells{SHELLS[0]}-{SHELLS[1]}|{sorted(v.items())}|at{alpha_t0}|{mask_kind}|sw{sphere_width}"
+    fp = f"sfsc_gpu|n{n}|shells{obj.shell_range[0]}-{obj.shell_range[1]}|{sorted(v.items())}|at{alpha_t0}|{mask_kind}|sw{sphere_width}"
     if SHELL_W is not None:                            # FSC-weighted shells
-        fp += "|shellw" + ",".join(f"{x:.6g}" for x in np.asarray(SHELL_W)[:SHELLS[1]])
-        log(f"[ga] shell weights (M50): {np.round(np.asarray(SHELL_W)[:SHELLS[1]], 3).tolist()}")
+        fp += "|shellw" + ",".join(f"{x:.6g}" for x in np.asarray(SHELL_W)[:obj.shell_range[1]])
+        log(f"[ga] shell weights (M50): {np.round(np.asarray(SHELL_W)[:obj.shell_range[1]], 3).tolist()}")
     if obj.sym is not None:
         fp += f"|sym{obj.sym.name}" + ("" if obj.sym_noise == "copies" else f"|noise-{obj.sym_noise}")
     if k_update is not None:                           # the K ratchet
@@ -977,7 +986,7 @@ def run(P, mask, R_start, outdir, maxIter=100, maxRejectStreak=20, mask_kind=MAS
                            # before / after projection (deg); J over the objective's shells and over the shells above K
                            gauge_grad=gauge, step_common_deg=math.degrees(common),
                            step_common_after_deg=math.degrees(float(np.linalg.norm(step.mean(0)))),
-                           J_1_K=float(z[SHELLS[0]:SHELLS[1]].sum()), J_above_K=float(z[SHELLS[1]:].sum()))
+                           J_1_K=float(z[obj.shell_range[0]:obj.shell_range[1]].sum()), J_above_K=float(z[obj.shell_range[1]:].sum()))
             if prior is not None:                     # J and the prior penalty apart
                 logs[k].update(J=float(Jn), prior_penalty=float(Pn))
             if trans:                             # the shifts, their step and the gauge diagnostics
@@ -1057,3 +1066,6 @@ def run(P, mask, R_start, outdir, maxIter=100, maxRejectStreak=20, mask_kind=MAS
     if return_tau:
         return R, val_list, max_val_list, k, tau
     return R, val_list, max_val_list, k
+
+
+guard(__import__("sys").modules[__name__])   # the old module settings raise (objective.settings.MOVED)

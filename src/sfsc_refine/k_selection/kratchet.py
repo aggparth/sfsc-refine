@@ -7,7 +7,7 @@ optimiser stops, the maps of both halves are built by RELION (run locally) from 
     K_new = the last of our shells (box D) at or below RELION's last shell before its corrected FSC first falls below 0.143
             (RELION box N = D - 1: K = floor(j* D / N)), never below K_MIN = 5;
     K <- max(K, K_new)          (no limit on the rise)
-When K rises, the objective's SHELLS change, the current poses are re-scored and that J becomes the acceptance baseline; a rise at a
+When K rises, the running objective's shells change (Objective.set_shells), the current poses are re-scored and that J becomes the acceptance baseline; a rise at a
 stop cancels the stop (in `run`), so K stays where it is only when the poses have converged at K and RELION's FSC at those poses
 supports no more shells. every = 0 measures K0 only (fixed K).
 
@@ -246,7 +246,7 @@ class KRatchet:
         self.where = (0, 0)                                    # (pass, accepted step) of the last check, for the record
         self.turn = None                                       # a GpuTurn: given up while this half waits at a check
         self.gpu_release = self.gpu_rebuild = None             # set by the objective's run while it holds GPU arrays
-        self.objective = None                                  # the objective module of the pass that runs (optimise.passes.run_pass)
+        self.objective = None                                  # the running objective (set by its run, cleared by passes.run_pass)
         # with restart_best (set by the caller) each check also keeps this half's poses, K and the first 0.143 crossing, for
         # optimise.passes.restart_pick at the pass end; off: nothing below is used
         self.restart_best, self.snaps, self.xs, self.restarts = False, {}, {}, []
@@ -271,15 +271,13 @@ class KRatchet:
         self.apply()
 
     def apply(self):
-        """Set the shells of the objective that runs to the current K: the module optimise.passes.run_pass named for this pass
-        (objective.gpu or objective.stream), objective.gpu between passes (run_pass sets the next pass's shells from K anyway).
-        Until 10 Dec 2026 this set objective.gpu's shells only, so in a streamed run a rise inside a pass was recorded but the
-        objective kept the pass's starting shells until the next pass (the External job had its own fix, StreamRatchet)."""
-        if self.objective is None:
-            from sfsc_refine.objective import gpu as obj
-        else:
-            obj = self.objective
-        obj.SHELLS = (1, int(self.K) + 1)
+        """Set the running objective's shells to the current K (Objective.set_shells; objective.gpu.run and objective.stream.run
+        name their objective here). Between passes nothing runs and nothing is set: the next pass starts at K (optimise.passes).
+        History: until 10 Dec 2026 this set objective.gpu's module shells only, so in a streamed run a rise inside a pass was
+        recorded but the objective kept the pass's starting shells until the next pass (the External job had its own fix,
+        StreamRatchet); 10 Dec it set the module that run_pass named; since 11 Dec the settings live in the objective."""
+        if self.objective is not None:
+            self.objective.set_shells(self.K)
 
     def due(self, k):
         return self.every > 0 and k > 0 and k % self.every == 0
@@ -421,7 +419,7 @@ class KRatchet:
         return self.K
 
     def initial(self, R0, tau0):
-        """K0 at the start poses (check 0), measured between halves; sets the objective's shells."""
+        """K0 at the start poses (check 0), measured between halves; the first pass starts at it (optimise.passes)."""
         tau0 = np.zeros((len(self.idx), 3)) if tau0 is None else tau0
         K_new, js, j, f, extra, sec = self.measure(R0, tau0)
         self.K = K_new

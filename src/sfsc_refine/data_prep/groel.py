@@ -14,7 +14,7 @@ Input: the GroEL folder under the setting `source_data` (read only); output unde
             its beam and measured-centre axes swapped by G; where that is more than 10 deg (beam) or 15 deg (tilt axis) from
             the particle's own data fit Q_f,i (file fitted_Q.npy), Q_f,i is used instead. One wedge for all, of HALF_ANGLE 66 deg
             (the size of the stored masks): groel_wedge_mask_32_66deg.mrc (centred at D//2, radius D/2 - 1);
-            pipelines.real_data sets geometry.wedge_masks.HALF_ANGLE_DEG from the manifest.
+            pipelines.real_data passes the manifest's half angle to the objective (RunSettings.half_angle).
   turned back p_i = rotate(a_i, Q_i^T) (order 3; pull convention about (D-1)/2), start pose R0_i = Q_i: rotate(p_i, Q_i) is the
             re-centred particle and the objective's mask at R0_i is W(Q_i xi), its corrected mask.
   checks    the centre after the shift; the round trip rotate(p_i, Q_i) (order 1, as the pipeline turns particles) against the
