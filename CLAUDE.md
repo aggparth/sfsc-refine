@@ -62,7 +62,10 @@ machine, and how the student wants you to work. Details are in README.md and doc
   heartbeat_<half>.json in the sync folder every minute; a half waiting at a K check stops (PartnerGone) when the other
   half's heartbeat says it stopped with an error, or is older than the setting partner_timeout_min (15). Heartbeats from an
   earlier attempt do not count, so the earlier limits (4 h, 12 h with turns) still apply until the other half starts again.
-  Numbers unchanged.
+  A check's lock names its owner; a lock left by an earlier attempt is removed by the waiting half (before, a resumed
+  pipeline pair waited on it without end, S-211). Numbers unchanged.
+- Fixed 11 Dec (S-210): `relion.prepare` replaced subprocess.run for the whole process, so RELION arm config.json files it
+  wrote have commit null (and a stray command.txt appeared in the package folder); run_relion now takes `launch`.
 - Planned, not done (the student agreed 10 Dec; tell each step before starting it): RELION through one helper without a
   shell.
 - Chlamydomonas: the RELION 5 pipeline (docs/data.md, "Chlamydomonas") was run on the old machines to bin-2

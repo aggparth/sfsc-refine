@@ -181,3 +181,94 @@ def test_timeout_setting(tmp_path, monkeypatch):
     assert kp.HalfPair(tmp_path / "sync", "A").timeout_s == 15 * 60.0
     with pytest.raises(ValueError):
         kp.HalfPair(tmp_path / "sync", "C")
+
+
+# ---------------------------------------------------------------------------- a check's lock left by an earlier attempt (S-211)
+def wait_k_gold(kr, timeout=10.0):
+    """kr.k_gold in a thread; (result or the exception, seconds), or None if it still waits after `timeout` (a hang)."""
+    box = {}
+
+    def go():
+        t0 = time.time()
+        try:
+            box["r"] = kr.k_gold(np.tile(np.eye(3), (3, 1, 1)), np.zeros((3, 3)), kr.work / "check")
+        except Exception as e:                     # noqa: BLE001
+            box["r"] = e
+        box["s"] = time.time() - t0
+    th = threading.Thread(target=go, daemon=True)
+    th.start()
+    th.join(timeout)
+    return None if th.is_alive() else (box["r"], box["s"])
+
+
+def post_b(tmp_path, seq=0):
+    np.savez(tmp_path / "sync" / f"B_{seq:04d}.npz", R=np.tile(np.eye(3), (3, 1, 1)), tau=np.zeros((3, 3)), idx=np.arange(3))
+
+
+@pytest.mark.parametrize("left_by", ["older code (no owner)", "earlier attempt of B", "earlier attempt of A"])
+def test_a_lock_left_by_an_earlier_attempt_is_removed(tmp_path, fast, left_by):
+    """Both halves run (resumed); the check's lock is from the earlier attempt: before, both waited without end."""
+    sync = tmp_path / "sync"
+    sync.mkdir()
+    lock = sync / "K_0000.lock"
+    old = time.time() - 3600
+    lock.write_text({"older code (no owner)": "",
+                     "earlier attempt of B": json.dumps(dict(half="B", pid=1, host="h", started=old)),
+                     "earlier attempt of A": json.dumps(dict(half="A", pid=1, host="h", started=old))}[left_by])
+    os.utime(lock, (old, old))
+    b = pair(tmp_path, "B", timeout_min=15).start()
+    a = pair(tmp_path, "A", timeout_min=15).start()
+    REAL_SLEEP(0.1)                                # B's heartbeat written since A started
+    post_b(tmp_path)
+    msgs = []
+    kr = ratchet(tmp_path, a)
+    kr.log = msgs.append
+    got = wait_k_gold(kr)
+    assert got is not None, "still waiting on the stale lock"
+    r, s = got
+    assert not isinstance(r, Exception), r
+    assert r[2]["computed_by"] == "A" and any("a lock left from an earlier attempt" in m for m in msgs), msgs
+    assert json.loads(lock.read_text())["half"] == "A"            # A took the check's lock, naming itself
+    a.close()
+    b.close()
+
+
+def test_a_lock_held_by_the_running_partner_is_kept(tmp_path, fast):
+    """The running other half holds the lock (it computes the check): this half waits and reads its result."""
+    b = pair(tmp_path, "B", timeout_min=15).start()
+    a = pair(tmp_path, "A", timeout_min=15).start()
+    REAL_SLEEP(0.1)
+    post_b(tmp_path)
+    lock = tmp_path / "sync" / "K_0000.lock"
+    lock.write_text(json.dumps(b.owner()))
+
+    def b_finishes():
+        REAL_SLEEP(1.0)
+        (tmp_path / "sync" / "K_0000.json").write_text(json.dumps(dict(j=[0, 1], f=[0.9, 0.9], extra={}, computed_by="B")))
+    threading.Thread(target=b_finishes).start()
+    kr = ratchet(tmp_path, a)
+    got = wait_k_gold(kr)
+    assert got is not None
+    r, s = got
+    assert r[2]["computed_by"] == "B" and s >= 0.9 and lock.exists()
+    a.close()
+    b.close()
+
+
+def test_stale_lock_cases(tmp_path):
+    """stale_lock on its own: the owner's attempt ended, went silent, or is running."""
+    b = pair(tmp_path, "B").start()
+    a = pair(tmp_path, "A").start()
+    REAL_SLEEP(0.1)
+    lock = tmp_path / "sync" / "K_0001.lock"
+    lock.write_text(json.dumps(b.owner()))
+    assert a.stale_lock(lock) is None                               # B runs and holds it
+    killed(b)
+    REAL_SLEEP(0.8)                                                 # older than the 0.6 s limit
+    assert "has not written since" in a.stale_lock(lock)
+    lock.write_text(json.dumps(a.owner()))
+    assert a.stale_lock(lock) is None                               # this half's own lock of this attempt
+    lock.write_text('{"half": "B", "pi')                            # being written
+    assert a.stale_lock(lock) is None
+    assert a.stale_lock(tmp_path / "sync" / "K_0009.lock") is None  # no such file
+    a.close()

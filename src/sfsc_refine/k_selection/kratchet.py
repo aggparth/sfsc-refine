@@ -339,12 +339,20 @@ class KRatchet:
             pf = self.sync / f"{other}_final.npz"
             src = po if po.exists() else (pf if pf.exists() else None)
             if src is not None:
+                lock = self.sync / f"K_{self.seq:04d}.lock"
                 try:
-                    fd = os.open(self.sync / f"K_{self.seq:04d}.lock", os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                    fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                    os.write(fd, json.dumps(self.pair.owner() if self.pair is not None
+                                            else dict(half=me, pid=os.getpid())).encode())      # who computes this check
                     os.close(fd)
                 except FileExistsError:                # the other half computes this check: wait while it runs
                     if self.pair is not None:
                         self.pair.check()
+                        why = self.pair.stale_lock(lock)
+                        if why is not None:            # left by an earlier attempt (k_selection.pair): remove, try again
+                            self.log(f"[pair] removed {lock.name}, a lock left from an earlier attempt ({why})")
+                            lock.unlink(missing_ok=True)
+                            continue
                     time.sleep(2)
                     continue
                 z = np.load(src)

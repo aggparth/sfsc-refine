@@ -14,6 +14,12 @@ The partner is gone when its heartbeat was written after this half started (so i
 and either its state is "ended", or its last write is older than the setting partner_timeout_min (15 minutes). A partner with
 no heartbeat since this half started has not started (again) yet: the waits keep their earlier limits (4 h at a check, 12 h
 with GPU turns). `check()` raises `PartnerGone`; `KRatchet` calls it while it waits for the partner at a check.
+
+A check's lock (K_<seq>.lock, taken by the half that computes that check) names its owner (`owner()`). A lock is left from an
+earlier attempt (`stale_lock`: the waiting half removes it and goes on) when it names an earlier attempt of either half, or the
+partner's attempt that has ended or not written for partner_timeout_min; a lock without an owner (written before 11 Dec 2026)
+when it is older than both running halves' starts. Before, a resumed pipeline pair waited without end on such a lock (the
+External job's parent removes them before its halves start).
 Nothing in the computation changes.
 """
 import atexit
@@ -135,6 +141,44 @@ class HalfPair:
         if self.started is None or float(r.get("last", 0)) < self.started:
             return None                                  # an earlier attempt, or not started yet: the earlier limits apply
         return r
+
+    def owner(self):
+        """What a check's lock taken by this half records (stale_lock reads it)."""
+        return dict(half=self.half, pid=os.getpid(), host=socket.gethostname(), started=self.started)
+
+    def _heartbeat(self, half):
+        try:
+            return json.loads(self.heartbeat_file(half).read_text())
+        except (OSError, ValueError):
+            return None
+
+    def stale_lock(self, path, now=None):
+        """Why the check's lock `path` is left from an earlier attempt (it can be removed), or None while a running half may
+        hold it."""
+        try:
+            mtime, txt = os.stat(path).st_mtime, Path(path).read_text()
+        except OSError:
+            return None                                  # gone meanwhile: the caller tries again
+        try:
+            own = json.loads(txt) if txt.strip() else {}
+        except ValueError:                               # being written: the owner is running
+            return None
+        now = time.time() if now is None else now
+        if own.get("half") == self.half:                 # this half holds a lock only while it computes, in k_gold
+            return None if own.get("started") == self.started else f"an earlier attempt of half {self.half} took it"
+        hb = self._heartbeat(self.other)
+        if own.get("half") == self.other:
+            if hb is None or hb.get("started") != own.get("started"):
+                return f"an earlier attempt of half {self.other} took it"
+            if hb.get("state") in ("ended", "done"):
+                return f"the attempt of half {self.other} that took it has ended"
+            if now - float(hb.get("last", 0)) > self.timeout_s:
+                return f"the attempt of half {self.other} that took it has not written since {_hm(float(hb['last']))}"
+            return None
+        if hb is not None and self.started is not None and float(hb.get("last", 0)) >= self.started and \
+                mtime + 2 < min(self.started, float(hb.get("started", 0))):     # 2 s: FAT file systems keep even seconds
+            return "it has no owner and is older than both running halves"
+        return None
 
     def gone(self, now=None):
         """Why the partner is gone, or None while it runs, has finished, or has not started since this half did."""
