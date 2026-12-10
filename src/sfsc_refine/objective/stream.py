@@ -1241,6 +1241,8 @@ def run(P, mask, R_start, outdir, maxIter=100, maxRejectStreak=20, mask_kind=MAS
                     log(f"[ga] stop: the last 10 accepted steps raised J by {acc[-1] - acc[-11]:.3g} (< {v['stop_rel']} x |J|)")
                     break
         else:
+            sn = None                     # the rejected candidate's state (on the GPU path its rotated particles and masks) is
+                                          # not needed again: freed before the next evaluation builds another one
             max_val_list.append(max_val_list[-1])
             streak += 1
             alpha *= 0.5; halvings += 1
