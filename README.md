@@ -56,10 +56,10 @@ flowchart LR
 
 | Step | What happens | Code |
 |---|---|---|
-| Objective | per-shell spectral SNR η_r from the wedge-weighted particle sums; SFSC = Σ_{r=1..K} η_r / (2 + η_r) | `objective/gpu.py`, `objective/stream.py` |
+| Objective | per-shell spectral SNR η_r from the wedge-weighted particle sums; SFSC = Σ_{r=1..K} η_r / (2 + η_r) | `objective/core.py` (`gpu.py`, `stream.py`) |
 | Rotation | Fourier oversampling ×2, then cubic B-spline, so every pose is interpolated alike | `geometry/interp_rotation.py` |
-| Gradient | exact, for every rotation (right perturbations on SO(3)) and shift; common rotation and shift removed | `objective/gpu.py` |
-| Update | Adam on SO(3) × R³ with parallel transport; a step is kept only if SFSC rises | `objective/gpu.py`, `optimise/` |
+| Gradient | exact, for every rotation (right perturbations on SO(3)) and shift; common rotation and shift removed | `objective/core.py` |
+| Update | Adam on SO(3) × R³ with parallel transport; a step is kept only if SFSC rises | `objective/core.py`, `optimise/` |
 | K | starting K and Dynamic K from RELION's FSC between the halves; K only rises | `k_selection/` |
 | Score | RELION reconstructs both halves from each method's poses; resolution at the first FSC = 0.143 crossing | `relion/score.py` |
 

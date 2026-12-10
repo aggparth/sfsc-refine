@@ -42,9 +42,15 @@ machine, and how the student wants you to work. Details are in README.md and doc
   objective; `StreamRatchet` removed; the old module names (`objective.gpu.SHELLS`, `objective.stream.SBATCH`, ...) raise
   with the setting to use. Numbers unchanged (before/after on one RTX 3090 within run-to-run noise); checkpoints of the
   earlier code still resume.
-- Planned, not done (the student agreed 10 Dec; tell each step before starting it): one objective core for the gpu and
-  stream code; the planner choosing how to run by default (`--code=auto`); a half stopping within 15 min when its partner
-  has died; RELION through one helper without a shell.
+- Done 11 Dec (phase 3 step 2): one objective core (`objective/core.py`: the score, gradient, Adam steps and run loop);
+  `objective/gpu.py` and `objective/stream.py` keep only how the particles are held (and stream's weight-volume mode).
+  Removed (never reachable; the constructors asserted them off): symmetry, soft poses, the per-particle noise term,
+  grad_fields "stored", SHELL_W. Numbers unchanged (RTX 3090 before/after within run-to-run noise), checkpoints of
+  earlier code resume, peak GPU memory 0.3 MiB lower on the test cases. Run provenance now lists objective/core.py and
+  objective/settings.py.
+- Planned, not done (the student agreed 10 Dec; tell each step before starting it): the planner choosing how to run by
+  default (`--code=auto`, with memory calibration per GPU); a half stopping within 15 min when its partner has died;
+  RELION through one helper without a shell.
 - Chlamydomonas: the RELION 5 pipeline (docs/data.md, "Chlamydomonas") was run on the old machines to bin-2
   pseudo-subtomograms (box 144, 3.82 Å per voxel, five tomograms: tomo24, 34, 35, 37, 50). The full run of ours as an
   External job on them was in progress on the old machine on 10 Dec: pass 1, about 190 accepted steps per half after

@@ -73,9 +73,10 @@ those lines.
 
 | Module | Was | What it holds |
 |---|---|---|
-| `sfsc_refine.objective.gpu` | `sfsc_gpu.py` | GPU-resident evaluation of the SFSC objective and its analytic gradient |
+| `sfsc_refine.objective.core` | (`sfsc_gpu.py`, `sfsc_stream.py`) | The SFSC objective, its analytic gradient, the Adam steps and the run loop, shared by `gpu` and `stream` (one copy since 11 Dec 2026) |
+| `sfsc_refine.objective.gpu` | `sfsc_gpu.py` | The objective with every particle held on the GPU (`objective.core` + `GpuRotator`) |
 | `sfsc_refine.objective.shell_sfsc` | `objective_checks.py` | Shell-wise SFSC evaluation and the numerical helpers shared across the package (imported as `oc`) |
-| `sfsc_refine.objective.stream` | `sfsc_stream.py` | GPU evaluation of the SFSC objective and its analytic gradient, with the particles streamed through the GPU |
+| `sfsc_refine.objective.stream` | `sfsc_stream.py` | The objective with the particles streamed through the GPU, and its weight-volume mode (`objective.core` + `StreamRotator`) |
 
 ## `optimise`
 

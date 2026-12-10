@@ -182,17 +182,12 @@ def test_kratchet_lines_parse(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("path, fragment", [
-    ("objective/gpu.py", 'log(f"[ga] accepted {k}: SFSC {vn:.5f}, mean step "'),
-    ("objective/stream.py", 'log(f"[ga] accepted {k}: SFSC {vn:.5f}, mean step "'),
-    ("objective/gpu.py", '+ f" [{time.time() - t0:.0f}s]")'),
-    ("objective/stream.py", '+ f" [{time.time() - t0:.0f}s]")'),
-    ("objective/gpu.py", 'log(f"[ga] objective prepared in '),
-    ("objective/stream.py", 'log(f"[ga] objective prepared in '),
-    ("objective/gpu.py", 'log(f"[ga] resumed from the checkpoint: {k} accepted steps'),
-    ("objective/stream.py", 'log(f"[ga] resumed from the checkpoint: {k} accepted steps'),
-    ("objective/gpu.py", 'log(f"[ga] stop: '), ("objective/stream.py", 'log(f"[ga] stop: '),
-    ("objective/gpu.py", 'log(f"[ga] stop cancelled: K rose to {k_update.K}'),
-    ("objective/stream.py", 'log(f"[ga] stop cancelled: K rose to {k_update.K}'),
+    ("objective/core.py", 'log(f"[ga] accepted {k}: SFSC {vn:.5f}, mean step "'),         # objective.gpu / stream: core.run
+    ("objective/core.py", '+ f" [{time.time() - t0:.0f}s]")'),
+    ("objective/core.py", 'log(f"[ga] objective prepared in '),
+    ("objective/core.py", 'log(f"[ga] resumed from the checkpoint: {k} accepted steps'),
+    ("objective/core.py", 'log(f"[ga] stop: '),
+    ("objective/core.py", 'log(f"[ga] stop cancelled: K rose to {k_update.K}'),
     ("optimise/passes.py", 'log(f"[fast] pass {ps}: K {K}, box {D}, {inf[\'accepted\']} accepted'),
     ("optimise/passes.py", 'log(f"[fast] resumed before pass {first}")'),
     ("pipelines/simulated.py", 'print(f"[{key}] {len(sel)} particles, start {time.strftime(\'%H:%M\')}"'),

@@ -242,7 +242,8 @@ def main():
     scratch = args.get("scratch")
     provenance.require_clean_tree("--allow-dirty" in sys.argv or scratch is not None)
     prov_files = [config.package_file(__file__), "data_prep/ribosome.py", "optimise/trans_align.py", "optimise/passes.py",
-                  "objective/gpu.py", "objective/stream.py", "k_selection/kratchet.py", "objective/shell_sfsc.py"]
+                  "objective/core.py", "objective/gpu.py", "objective/stream.py", "objective/settings.py", "k_selection/kratchet.py",
+                  "objective/shell_sfsc.py"]
     if "--init" in sys.argv:
         out, _ = oc.run_folder("real-align", scratch=scratch)
         if scratch is None:

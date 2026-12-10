@@ -5,7 +5,8 @@ The SFSC refiner aligns subtomograms by gradient ascent on the spectral signal-t
 the same quantity, summed over the low-frequency shells, is the objective that the particles' poses are optimised for. Each
 particle i has a rotation R_i ∈ SO(3) and a shift τ_i ∈ R³; the two halves of a data set are aligned separately.
 
-The code is in `src/sfsc_refine/objective/gpu.py` (and `stream.py`, the same numbers with particles streamed through the GPU),
+The code is in `src/sfsc_refine/objective/core.py` (used by `gpu.py`, every particle on the GPU, and `stream.py`, the same numbers
+with particles streamed through the GPU),
 `optimise/passes.py` and `k_selection/`. The module docstrings hold the full detail; this page is the overview.
 
 ```mermaid

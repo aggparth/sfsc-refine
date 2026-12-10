@@ -144,7 +144,8 @@ def main():
     dataset = args["dataset"]
     provenance.require_clean_tree(False)
     prov_files = [config.package_file(__file__), "relion/iterations.py", "pipelines/simulated_eman2.py", "optimise/trans_align.py",
-                  "optimise/passes.py", "objective/gpu.py", "objective/stream.py", "k_selection/kratchet.py"]
+                  "optimise/passes.py", "objective/core.py", "objective/gpu.py", "objective/stream.py", "objective/settings.py",
+                  "k_selection/kratchet.py"]
     if "--init" in sys.argv:
         out, _ = oc.run_folder("five-cluster-align")
         oc.write_provenance(str(out), prov_files,
