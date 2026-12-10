@@ -3,7 +3,8 @@
 
   shift_volumes(P, d)  circular shift of each raw volume by d_i voxels (array axes) through its phase ramp: exact on the grid;
                        content moves by +d_i, f_i(x - d_i)
-  BUGS                 the standard variant of `objective.fast.VARIANT`: transport "fixed" and the mean step removed;
+  BUGS                 the standard variant of the objective (`objective.gpu`, `objective.stream`): transport "fixed" and the
+                       mean step removed;
                        `optimise.passes` runs it with translation=True
   eman2_shifts, eman2_shift_convention, EMAN2_FIXED   EMAN2's translations mapped to our shifts tau (voxels, reference-frame array
                        axes): the fixed, truth-free convention (axes reversed, signs +, as is), or the best fit to known shifts

@@ -1,33 +1,26 @@
 #!/usr/bin/env python3
-"""Alignment with shifts in passes: re-centring between passes, optional Fourier cropping, and the restart-from-best rule.
+"""Alignment with shifts in passes: re-centring between passes, and the restart-from-best rule.
 
-`passes` runs the optimiser (`objective.fast`, `objective.gpu` or `objective.stream`, selected by `code`) on shells 1-K from poses
-(R0, tau0), in passes with whole-voxel re-centring of the particles between them:
+`passes` runs the optimiser (`objective.gpu` or `objective.stream`, selected by `code`) on shells 1-K from poses (R0, tau0), in
+passes with whole-voxel re-centring of the particles between them:
   pass 1       the run with variant BUGS (`optimise.trans_align`) + translation on shells 1-K from (R0, tau0); then, while the
                largest integer part of d_i = R_i tau_i is non-zero and fewer than max_passes have run: shift the raw particles by
                d_int = round(R_i tau_i) (so that the box-centred spheres sit on the structure), keep the remainder tau_i - R_i^T
                d_int, and run again from (R, remainder).
   returns      the poses, the shifts relative to the ORIGINAL particles (tau_total_i = tau_i + R_i^T D_i, D_i the accumulated raw
                shift), and a log per pass. A raw shift d = R tau undoes a reference-frame shift tau.
-  variant      switches of `objective.fast.VARIANT` on top of BUGS + translation (grad_fields, transform, step_rule, stop_rel)
-  crop_margin  None | m: every pass runs on particles Fourier-cropped to the box D' = min(D, 2 (K + m) + 1)
-               (`geometry.crop.crop_volume`: the central D'^3 of the centred transform; shell k stays the same frequency, the
-               voxel grows by D / D'). Inside the pass the shifts are in cropped voxels, tau' = tau D'/D; the first shift step is
-               alpha_t0 D'/D (the same length); the soft sphere's edge is 4 D'/D voxels (the same sphere). Re-centring between
-               passes is done on the full-size particles by whole full-size voxels, and the crop is taken again. A check of the
-               cropped objective against the full one found |dJ| / J < 1e-4 from m = 10. `code` "gpu" and "stream" allow no crop.
-  code         "fast" | "gpu" | "stream": the objective module; "gpu" and "stream" also allow shell weights (shell_w) and the K
-               ratchet (k_update, `k_selection.kratchet`), but no crop, symmetry or soft poses.
+  variant      switches of the objective on top of BUGS + translation (grad_fields, step_rule, stop_rel: `real_data.FAST_VARIANT`)
+  code         "gpu" | "stream": the objective module (`objective.gpu`, particles held on the GPU; `objective.stream`, particles
+               streamed to it in batches)
+  k_update     None (K fixed) or Dynamic K (`k_selection.kratchet.KRatchet`): each pass starts at its current K
 
 Also in this module
-  run_pass            one pass: sets the objective's SHELLS (and SHELL_W) for the call, runs it, and releases GPU memory and the
-                      ratchet's hooks afterwards
+  run_pass            one pass: sets the objective's SHELLS for the call, runs it, and releases GPU memory and the ratchet's hooks
+                      afterwards
   restart_pick        at the end of a pass, with the K ratchet's restart_best: the state this half continues from, by the
                       keep-best rule over the pass's own checks (RB_WINDOW, RB_FALL)
+  fingerprint         the text that a checkpoint of `passes` must match to be resumed
   roll_volumes_f32, HOST_FLOAT32   exact whole-voxel re-centring in float32 on the host (code "stream" only)
-  crop_box            the cropped box size for K and a margin
-
-Was: trans_fast.py.
 """
 import os
 import time
@@ -58,33 +51,21 @@ def roll_volumes_f32(P, d, out=None):
     return out
 
 
-def crop_box(D, K, margin):
-    return D if margin is None else min(D, 2 * (int(K) + int(margin)) + 1)
-
-
-def run_pass(P, mask, R0, tau0, outdir, K, cap, variant, log=print, ckpt=None, sphere_width=None, alpha_t0=None, sym=None, sym_noise="copies", prior=None, shift_ctl=None, soft=None, code="fast", shell_w=None, k_update=None):
+def run_pass(P, mask, R0, tau0, outdir, K, cap, variant, code, log=print, ckpt=None, k_update=None):
     import importlib
-    sf = importlib.import_module({"gpu": "sfsc_refine.objective.gpu", "stream": "sfsc_refine.objective.stream"}.get(code, "sfsc_refine.objective.fast"))   # by `code`
-    assert shell_w is None or code in ("gpu", "stream"), "shell weights (M50) only on --code=gpu / stream"
+    assert code in ("gpu", "stream"), f"code {code}: gpu or stream"
+    sf = importlib.import_module(f"sfsc_refine.objective.{code}")
     old = sf.SHELLS
     sf.SHELLS = (1, K + 1)
-    old_w = getattr(sf, "SHELL_W", None)
-    if shell_w is not None:
-        sf.SHELL_W = np.asarray(shell_w, dtype=np.float64)
     turn = getattr(k_update, "turn", None)             # this half's GPU turn (kratchet.GpuTurn) for the whole pass
     if turn is not None:
         turn.acquire()
     try:
-        kw = {} if alpha_t0 is None else dict(alpha_t0=alpha_t0)
-        if k_update is not None:                       # the K ratchet (objective.gpu / stream only)
-            assert code in ("gpu", "stream"), "the K ratchet (M51) only on --code=gpu / stream"
-            kw["k_update"] = k_update
+        kw = {} if k_update is None else dict(k_update=k_update)
         R, val, best, k, tau = sf.run(P, mask, R0, str(outdir), maxIter=cap, log=log, variant=dict(ta.BUGS, translation=True, **(variant or {})),
-                                      tau_start=tau0, return_tau=True, ckpt=ckpt, sphere_width=sphere_width, sym=sym, sym_noise=sym_noise, prior=prior, shift_ctl=shift_ctl, soft=soft, **kw)
+                                      tau_start=tau0, return_tau=True, ckpt=ckpt, **kw)
     finally:
         sf.SHELLS = old
-        if shell_w is not None:
-            sf.SHELL_W = old_w
         if k_update is not None:                       # drop the hooks, which hold this pass's objective
             k_update.gpu_release = k_update.gpu_rebuild = None
         if turn is not None:                           # free this half's GPU memory, then the other half's turn
@@ -147,75 +128,42 @@ def restart_pick(kr, ps, R, tau, start, outdir, log=print):
     return R, tau, rec
 
 
-def passes(P, mask, R0, tau0, outdir, K, cap=3000, max_passes=3, log=print, recenter=True, variant=None, crop_margin=None, sym=None, sym_noise="copies", prior=None, shift_ctl=None, soft=None, code="fast", shell_w=None, k_update=None):
-    """The loop of re-centred passes (module docstring), each pass on the objective `code` and, with crop_margin, on the cropped
-    box; checkpoints in outdir. Returns (R, tau_total in full-size voxels, info).
-    sym: a point-group object passed to objective.fast.run; the per-particle re-centring is unchanged (it moves each particle's
-    integer shift into its volume, so the total shift and the objective are the same).
-    soft: None or dict(L, s_deg, blur, beta): objective.fast's soft poses in every pass (beta "auto" is calibrated again at the
-    start of each pass and kept in that pass's soft_calibration.json).
-    prior: None or dict(s_r_deg, s_t_vox, lam): objective.fast's pose prior around the START of this call
-    (R0, tau0 as total shifts); in pass k the shift anchor is put into the pass's frame, tau0 - R_k^T Dacc (R_k the rotations at the
-    pass start; exact at the pass start, second order in the rotation change within it); with a crop, shifts and s_t scale by D'/D."""
+def fingerprint(n, K, cap, max_passes, recenter, R0, variant, code, k_update=None, restart_best=False, host_float32=False):
+    """The text a checkpoint of `passes` must match to be resumed ("hostf32": a checkpoint of the float64 host path is not resumed
+    by the float32 one, and the reverse). It keeps the form of the earlier versions, which also had a Fourier crop ("crop") and
+    the CPU objective, so that their checkpoints of the same run still resume."""
+    return (f"passes_fast|n{n}|K{K}|cap{cap}|mp{max_passes}|rc{recenter}|R0 {round(float(np.asarray(R0, dtype=np.float64).sum()), 9)}"
+            f"|{sorted((variant or {}).items(), key=str)}|cropNone|code-{code}"
+            + ("" if k_update is None else k_update.fingerprint) + ("|restart-best" if restart_best else "")
+            + ("|hostf32" if host_float32 else ""))
+
+
+def passes(P, mask, R0, tau0, outdir, K, *, code, cap=3000, max_passes=3, log=print, recenter=True, variant=None, k_update=None):
+    """The loop of re-centred passes (module docstring), each pass on the objective `code`; checkpoints in outdir. Returns
+    (R, tau_total in voxels, info)."""
     import json
     import cupy as cp
     from sfsc_refine.optimise import checkpoint as ckpt_mod
-    from sfsc_refine.geometry import crop as cc
-    from sfsc_refine.objective import fast as sf
-    assert code in ("fast", "gpu", "stream"), code
-    if code in ("gpu", "stream"):                         # objective.gpu / objective.stream: no crop, symmetry or soft poses
-        assert crop_margin is None and (sym is None or sym.order == 1) and soft is None, "--code=gpu: no crop, symmetry or soft poses"
-        from sfsc_refine.objective import gpu as sg
-        shift = sg.shift_volumes_gpu
-    else:
-        shift = ta.shift_volumes
+    from sfsc_refine.objective import gpu as sg
+    assert code in ("gpu", "stream"), f"code {code}: gpu or stream"
+    shift = sg.shift_volumes_gpu
     if HOST_FLOAT32:                                  # float32 on the host, exact whole-voxel rolls
-        assert code == "stream" and crop_margin is None, "HOST_FLOAT32: code=stream only, no crop"
-        P = np.asarray(P, dtype=np.float32)           # no copy when the caller's array is float32 (ours_external.load_half)
+        assert code == "stream", "HOST_FLOAT32: code=stream only"
+        P = np.asarray(P, dtype=np.float32)           # no copy when the caller's array is float32 (relion.external_job.load_half)
         shift = roll_volumes_f32
     else:
         P = np.asarray(P, dtype=np.float64)
     n, D = len(P), P.shape[-1]
-    Dc = crop_box(D, K, crop_margin)
-    sc = Dc / D
     R = np.asarray(R0, dtype=np.float64).copy()
     tau = np.zeros((n, 3)) if tau0 is None else np.asarray(tau0, dtype=np.float64).copy()
     Dacc = np.zeros((n, 3))
     Pc = P
     info = []
     pfile = os.path.join(str(outdir), "passes_ckpt.npz")
-    R_start0 = np.asarray(R0, dtype=np.float64).copy()
-    tau_start0 = np.zeros((len(R_start0), 3)) if tau0 is None else np.asarray(tau0, dtype=np.float64).copy()
-
-    def pass_prior(scale):
-        if prior is None:
-            return None
-        anchor = tau_start0 - np.einsum("nji,nj->ni", R, Dacc)
-        return dict(s_r_deg=prior["s_r_deg"], s_t_vox=float(prior["s_t_vox"]) * scale, lam=prior["lam"], R_anchor=R_start0,
-                    tau_anchor=anchor * scale)
-    pfp = (f"passes_fast|n{n}|K{K}|cap{cap}|mp{max_passes}|rc{recenter}|R0 {round(float(R.sum()), 9)}|{sorted((variant or {}).items(), key=str)}"
-           f"|crop{crop_margin}" + ("" if sym is None or sym.order == 1 else f"|sym{sym.name}" + ("" if sym_noise == "copies" else f"|noise-{sym_noise}"))
-           + ("" if prior is None else f"|prior{prior['s_r_deg']},{prior['s_t_vox']},{prior['lam']}")
-           + ("" if not shift_ctl else f"|shiftctl{sorted(shift_ctl.items())}")
-           + ("" if soft is None else f"|soft{sorted(soft.items(), key=str)}")
-           + ("" if code == "fast" else f"|code-{code}")
-           + ("" if shell_w is None else "|shellw" + ",".join(f"{x:.6g}" for x in np.asarray(shell_w)[:K + 1]))
-           + ("" if k_update is None else k_update.fingerprint))
-
     rb = k_update is not None and bool(getattr(k_update, "restart_best", False))    # each pass from its best state
-    pfp = pfp + ("|restart-best" if rb else "")
-    pfp = pfp + ("|hostf32" if HOST_FLOAT32 else "")     # a checkpoint of the other path is not resumed
+    pfp = fingerprint(n, K, cap, max_passes, recenter, R, variant, code, k_update, rb, HOST_FLOAT32)
     x_prev = k_update.xs.get(0) if rb else None        # the first pass's start candidate: the crossing at the start poses
     start_state, rec_rb = None, None
-
-    def pass_shift_ctl(ps):
-        """shift_ctl for pass ps; 'freeze_after_pass': k -> no shift steps in passes after k."""
-        if not shift_ctl:
-            return None
-        sc_ = {k: v for k, v in shift_ctl.items() if k != "freeze_after_pass"}
-        if shift_ctl.get("freeze_after_pass") is not None and ps > int(shift_ctl["freeze_after_pass"]):
-            sc_["freeze_after"] = 0
-        return sc_ or None
     os.makedirs(str(outdir), exist_ok=True)
     pc = ckpt_mod.load(pfile, pfp)
     first = 1
@@ -232,38 +180,29 @@ def passes(P, mask, R0, tau0, outdir, K, cap=3000, max_passes=3, log=print, rece
     def keep(next_pass, finished):
         ckpt_mod.save(pfile, pfp, R=R, tau=tau, Dacc=Dacc, info=np.asarray(json.dumps(info, default=float)), next_pass=next_pass,
                       finished=int(finished), **({} if k_update is None else dict(kr=np.asarray(json.dumps(k_update.state())))))
-    if Dc < D:
-        log(f"[fast] Fourier crop {D}^3 -> {Dc}^3 (K {K}, margin {crop_margin}); sphere edge {4 * sc:.2f} voxels")
     for ps in range(first, max_passes + 1):
         t0 = time.time()
         d = os.path.join(str(outdir), f"pass{ps}")
         os.makedirs(d, exist_ok=True)
-        if Dc < D:
-            Pin = np.stack([cc.crop_volume(p, Dc) for p in Pc])
-            R, t_c, inf = run_pass(Pin, mask, R, tau * sc, d, K, cap, variant, log=log, ckpt=os.path.join(d, "ckpt.npz"),
-                                   sphere_width=4.0 * sc, alpha_t0=sf.ALPHA_T0 * sc, sym=sym, sym_noise=sym_noise, prior=pass_prior(sc), shift_ctl=pass_shift_ctl(ps), soft=soft)
-            tau = t_c / sc
-            del Pin
-        else:
-            if k_update is not None:                   # this pass starts at the ratchet's K (never lower)
-                K = int(k_update.K)
-                k_update.Dacc = Dacc.copy()
-                k_update.where = (ps, 0)
-                if rb:                                 # the pass start, a candidate for the state to continue from
-                    start_state = dict(R=R.copy(), tau=tau.copy(), K=int(k_update.K), x=x_prev)
-            R, tau, inf = run_pass(Pc, mask, R, tau, d, K, cap, variant, log=log, ckpt=os.path.join(d, "ckpt.npz"), sym=sym, sym_noise=sym_noise, prior=pass_prior(1.0), shift_ctl=pass_shift_ctl(ps), soft=soft, code=code, shell_w=shell_w, k_update=k_update)
-        if rb and Dc == D:                             # continue (or end) from the best state of this pass
+        if k_update is not None:                       # this pass starts at the ratchet's K (never lower)
+            K = int(k_update.K)
+            k_update.Dacc = Dacc.copy()
+            k_update.where = (ps, 0)
+            if rb:                                     # the pass start, a candidate for the state to continue from
+                start_state = dict(R=R.copy(), tau=tau.copy(), K=int(k_update.K), x=x_prev)
+        R, tau, inf = run_pass(Pc, mask, R, tau, d, K, cap, variant, code, log=log, ckpt=os.path.join(d, "ckpt.npz"), k_update=k_update)
+        if rb:                                         # continue (or end) from the best state of this pass
             R, tau, rec_rb = restart_pick(k_update, ps, R, tau, start_state, d, log)
             x_prev = rec_rb["x_kept"]
         cp.get_default_memory_pool().free_all_blocks()
         draw = np.einsum("nij,nj->ni", R, tau)
         dint = np.round(draw)
         inf.update(pass_=ps, minutes=(time.time() - t0) / 60, max_abs_raw_shift=float(np.abs(draw).max()),
-                   n_recentred=int((np.abs(dint) > 0).any(1).sum()), box=int(Dc))
-        if rb and Dc == D:
+                   n_recentred=int((np.abs(dint) > 0).any(1).sum()), box=int(D))
+        if rb:
             inf["restart_best"] = rec_rb
         info.append(inf)
-        log(f"[fast] pass {ps}: K {K}, box {Dc}, {inf['accepted']} accepted; largest raw shift {inf['max_abs_raw_shift']:.2f} vox; "
+        log(f"[fast] pass {ps}: K {K}, box {D}, {inf['accepted']} accepted; largest raw shift {inf['max_abs_raw_shift']:.2f} vox; "
             f"{inf['n_recentred']} particles to re-centre [{inf['minutes']:.1f} min]")
         if not recenter or not (np.abs(dint) > 0).any() or ps == max_passes:
             keep(ps + 1, True)

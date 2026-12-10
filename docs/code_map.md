@@ -48,9 +48,8 @@ those lines.
 
 | Module | Was | What it holds |
 |---|---|---|
-| `sfsc_refine.geometry.crop` | `crop_check.py` | Fourier cropping of a particle volume to a smaller box that still holds shells 1-K (used by `optimise.passes`, crop_margin) |
 | `sfsc_refine.geometry.fast_rotate` | `fast_rotate.py` | Thread-parallel version of fsc.volume.rotate_volume |
-| `sfsc_refine.geometry.interp_rotation` | `interp_rotation.py` | Particle rotation with a selectable interpolation method (CPU, scipy), used by the reference and fast objectives |
+| `sfsc_refine.geometry.interp_rotation` | `interp_rotation.py` | Particle rotation with a selectable interpolation method (CPU, scipy): rotated wedge masks, and the GPU tests' independent evaluation |
 | `sfsc_refine.geometry.rotation` | `rotation_util.py` | Rotation matrices from Euler angles and the particle rotation geometry of the TomoMiner code base |
 | `sfsc_refine.geometry.wedge_masks` | `mask_models.py` | Wedge masks for a rotated particle, three ways |
 
@@ -74,10 +73,7 @@ those lines.
 
 | Module | Was | What it holds |
 |---|---|---|
-| `sfsc_refine.objective.fast` | `sfsc_fast.py` | SFSC objective with its exact analytic gradient, and the Riemannian Adam optimiser that maximises it, on the GPU (cupy) |
 | `sfsc_refine.objective.gpu` | `sfsc_gpu.py` | GPU-resident evaluation of the SFSC objective and its analytic gradient |
-| `sfsc_refine.objective.reference` | `sfsc_ga_trans.py` | Reference SFSC objective with its exact analytic gradient and a Riemannian Adam optimiser, with a shift per particle (GPU, |
-| `sfsc_refine.objective.sfsc_sums` | `sfsc_util_gpu.py` | Spectral signal-to-noise ratio (SSNR) and Fourier shell correlation (FSC) from the per-voxel sums, on the GPU |
 | `sfsc_refine.objective.shell_sfsc` | `objective_checks.py` | Shell-wise SFSC evaluation and the numerical helpers shared across the package (imported as `oc`) |
 | `sfsc_refine.objective.stream` | `sfsc_stream.py` | GPU evaluation of the SFSC objective and its analytic gradient, with the particles streamed through the GPU |
 
@@ -86,7 +82,7 @@ those lines.
 | Module | Was | What it holds |
 |---|---|---|
 | `sfsc_refine.optimise.checkpoint` | `ckpt.py` | Checkpoints for long optimiser runs |
-| `sfsc_refine.optimise.passes` | `trans_fast.py` | Alignment with shifts in passes: re-centring between passes, optional Fourier cropping, and the restart-from-best rule |
+| `sfsc_refine.optimise.passes` | `trans_fast.py` | Alignment with shifts in passes: re-centring between passes, and the restart-from-best rule |
 | `sfsc_refine.optimise.so3` | `lie_algebra_utils.py` | Exponential map of so(3) (cupy): rotation vectors to rotation matrices, with the skew-symmetric map it uses |
 | `sfsc_refine.optimise.trans_align` | `trans_align.py` | Helpers for the alignment with shifts: circular volume shifts, the standard variant, and EMAN2's shift convention |
 | `sfsc_refine.optimise.transport` | `optimization_utils.py` | Parallel transport on SO(3) (cupy), with the skew-symmetric map and the exponential map it uses |

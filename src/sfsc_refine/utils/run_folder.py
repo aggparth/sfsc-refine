@@ -76,7 +76,6 @@ class _Tee:
 # Orchestration and analysis files are excluded deliberately: a run's settings
 # are recorded separately in its provenance.json.
 NUMERICS_FILES = [
-    "objective/sfsc_sums.py",
     "geometry/rotation.py",
     "optimise/so3.py",
     "optimise/transport.py",

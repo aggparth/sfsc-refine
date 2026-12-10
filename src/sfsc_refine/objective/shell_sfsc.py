@@ -2,11 +2,11 @@
 """Shell-wise SFSC evaluation and the numerical helpers shared across the package (imported as `oc`).
 
 The module holds the definition of the SFSC objective and the small tools every stage of the pipeline needs around it. It is used
-by the optimiser (`objective.fast`, `objective.gpu`, `objective.stream` build on `ShellSFSC`, `soft_sphere`, `angle_deg`), by the
+by the optimiser (`objective.gpu`, `objective.stream` build on `ShellSFSC`, `soft_sphere`, `angle_deg`), by the
 rotation code (`geometry.interp_rotation`), and by the pipelines, data preparation, FSC (Fourier shell correlation) and RELION
 helpers (`run_folder`, `write_provenance`, `dump`, `load`, `random_rotations`, `rotate_set`, ...).
 
-Definitions (Singla et al. 2021, Eqs. 4-9, as implemented in `objective.sfsc_sums`): for each Fourier voxel xi, with binary masks
+Definitions (Singla et al. 2021, Eqs. 4-9, as in the original implementation, sfsc_util_gpu.py): for each Fourier voxel xi, with binary masks
 M_i (rotated wedge, >= 0.5),
 
     Mhat = sum_i M_i            mu = sum_i M_i F_i / Mhat
@@ -184,7 +184,7 @@ class ShellSFSC:
         self.bs = gpu_batch_size
         c = D // 2
         g = np.arange(D) - c
-        # rad is computed in float32 and a shell selects |rad - r| <= 0.5, as in objective.sfsc_sums.
+        # rad is computed in float32 and a shell selects |rad - r| <= 0.5, as in the original implementation (sfsc_util_gpu.py).
         rad = np.sqrt((g[:, None, None] ** 2 + g[None, :, None] ** 2
                        + g[None, None, :] ** 2).astype(np.float32))
         self.n_shells = D // 2 + 1
@@ -263,18 +263,9 @@ class ShellSFSC:
         zeta = eta / (2.0 + eta)
         return dict(A=A, B=B, eta=eta, zeta=zeta)
 
-    def reference_total(self, res):
-        """The optimiser's own number, via objective.sfsc_sums (float32 per shell)."""
-        from sfsc_refine.objective.sfsc_sums import sfscFromSumProd_gpu
-        cp = self.cp
-        _, fsc = sfscFromSumProd_gpu(dict(res), ret_fsc=True)
-        return float(cp.sum(cp.from_dlpack(fsc)).item())
-
-    def evaluate(self, P, M, sphere=None, reference=False, weighted=False):
+    def evaluate(self, P, M, sphere=None, weighted=False):
         res = self.sums(P, M, sphere, weighted=weighted)
         out = self.shells(res)
-        if reference:
-            out["reference_total"] = self.reference_total(res)
         del res
         self.cp.get_default_memory_pool().free_all_blocks()
         return out

@@ -77,7 +77,7 @@ SETS = dict(ribosome_unaligned=os.path.join(DATA, "ribosome_unaligned_bin2"),
             apoferritin_free=os.path.join(DATA, "apoferritin_free_bin2"),          # EMPIAR-10171 free particles
             empiar11843_t00293=os.path.join(DATA, "empiar11843_t00293"))     # EMPIAR-11843, one tomogram
 STREAM = False   # True for --code=stream: the --code=gpu path with the streamed objective (objective.stream)
-FAST_VARIANT = dict(grad_fields="rotated", step_rule="grow", stop_rel=1e-6)   # switches of objective.fast (--code=fast, gpu)
+FAST_VARIANT = dict(grad_fields="rotated", step_rule="grow", stop_rel=1e-6)   # switches of the objective (objective.gpu, stream)
 CAP = 3000
 
 

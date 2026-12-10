@@ -2,11 +2,7 @@
 
 The second check guards a silent failure: several modules keep settings as module globals that other modules change during
 a run (e.g. the shell range SHELLS of the objective, changed by the pass driver and by Dynamic K). If one file were loaded
-under two names, a change written to one copy would not be seen by the other.
-
-Modules that need an optional extra (pyproject.toml) are checked only when that extra is installed: objective.sfsc_sums needs
-torch (extra "torch"), used only by ShellSFSC.evaluate(reference=True), which no pipeline calls."""
-import importlib.util
+under two names, a change written to one copy would not be seen by the other."""
 import os
 import pkgutil
 import subprocess
@@ -15,9 +11,7 @@ import sys
 import sfsc_refine
 
 SRC = os.path.dirname(os.path.dirname(sfsc_refine.__file__))
-OPTIONAL = {"sfsc_refine.objective.sfsc_sums": "torch"}          # module -> the optional package it needs
-MODULES = sorted(m.name for m in pkgutil.walk_packages(sfsc_refine.__path__, "sfsc_refine.")
-                 if m.name not in OPTIONAL or importlib.util.find_spec(OPTIONAL[m.name]) is not None)
+MODULES = sorted(m.name for m in pkgutil.walk_packages(sfsc_refine.__path__, "sfsc_refine."))
 
 
 def _env():

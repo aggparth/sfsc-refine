@@ -9,8 +9,10 @@ modules; they are recorded in its maths log and work log):
   1. objective.gpu's J against an independent NumPy evaluation of the definition (CPU rotation by scipy, the wedge weights,
      the per-voxel sums and the per-shell formulas written out here): relative 1e-7. Both work in float64; the wedge weights
      are float32 in both, and a weight that rounds to a neighbouring float32 value moves J by about 1e-8 at most.
-  2. objective.gpu against objective.fast (the same objective with the particles rotated on the CPU by scipy): J, rotation
-     gradient and shift gradient to relative 1e-10 (measured 2e-15 to 4e-14).
+  2. objective.gpu against the stored values of the removed CPU-rotation objective (objective.fast at commit ea1eec1: the same
+     objective with the particles rotated on the CPU by scipy; tests/data/gpu_reference.npz, made by
+     tests/gpu/make_reference_values.py): J, rotation gradient and shift gradient to relative 1e-10 (measured 2e-15 to 4e-14
+     when both ran in one process).
   3. objective.gpu's gradient against central finite differences of J at a random point, with the valid-voxel set held fixed
      (the hard gate M >= 2 has no derivative): the shift gradient is exact, relative 1e-5 (measured 6e-9); the rotation
      gradient is by design the derivative of the band-limited rotated volume, not of the spline interpolant, so it agrees
@@ -28,12 +30,17 @@ modules; they are recorded in its maths log and work log):
      objective.gpu.run. The GPU adds in an order that can vary (atomic additions in bincount), so the results need not be
      bit-identical: relative 1e-12 for J and gradients, 1e-9 deg and 1e-9 voxels for the poses after 6 steps. The measured
      differences are printed (pytest -s shows them).
+  8. Reference trajectories: optimise.passes with a fixed K (gpu, stream, and stream with weight volumes and float32 particles
+     on the host, the External job's mode), up to 10 accepted steps in each of 2 passes, against the trajectories stored from
+     commit ea1eec1 (tests/data/gpu_reference.npz): the same accepted steps per pass, poses within 1e-8 deg, shifts within 1e-8
+     voxels, J of every accepted step of pass 1 within relative 1e-11. This guards the clean-up of the GPU code: any change of
+     what it computes shows here. The stored file also holds the difference between two runs at ea1eec1 (printed).
 
 Run:  pip install -e ".[gpu,test]"  then  python -m pytest -q tests/gpu   (add -s to see the measured differences).
 """
-import functools
 import json
 import math
+import os
 
 import numpy as np
 import pytest
@@ -46,18 +53,19 @@ except Exception:            # no driver, no device, or CUDA_VISIBLE_DEVICES=""
 if _N_DEVICES < 1:
     pytest.skip("no CUDA device visible", allow_module_level=True)
 
-from scipy.ndimage import gaussian_filter                            # noqa: E402
 from scipy.spatial.transform import Rotation                         # noqa: E402
 
 from sfsc_refine.geometry import interp_rotation as ir              # noqa: E402
 from sfsc_refine.geometry import wedge_masks as mm                  # noqa: E402
-from sfsc_refine.objective import fast as sf                        # noqa: E402
 from sfsc_refine.objective import gpu as sg                         # noqa: E402
 from sfsc_refine.objective import shell_sfsc as oc                  # noqa: E402
 from sfsc_refine.objective import stream as ss                      # noqa: E402
 from sfsc_refine.optimise import passes as tp                       # noqa: E402
 from sfsc_refine.optimise import trans_align as ta                  # noqa: E402
 from sfsc_refine.pipelines import real_data                         # noqa: E402
+
+from gpu_inputs import (REFERENCE, CPU_ROTATION_CASE, TRAJECTORIES, ones_mask, pose_diff_deg, rel,  # noqa: E402
+                        synthetic, trajectory, weight_volumes)
 
 ROT_EPS = math.radians(0.02)        # central-difference step of a rotation (radians)
 SHIFT_EPS = 1e-4                    # central-difference step of a shift (voxels)
@@ -66,29 +74,6 @@ SHIFT_EPS = 1e-4                    # central-difference step of a shift (voxels
 # ---------------------------------------------------------------------------------------------------------------------------
 # synthetic inputs
 # ---------------------------------------------------------------------------------------------------------------------------
-@functools.lru_cache(maxsize=None)
-def synthetic(D, n, seed, perturb_deg=6.0, shift_sd=0.6):
-    """(P, R_true, R_start, tau_start): particles p_i(o) = f(R_i^T o) + noise, so rotating p_i by R_i gives the object f
-    (shell_sfsc.rotate_volume pulls: output(o) = input(R (o - c) + c)). f is smooth random noise inside a soft sphere; the noise
-    is filtered with sigma 1 voxel; start poses are R_true composed with rotations of perturb_deg about random axes."""
-    rng = np.random.default_rng(seed)
-    f = gaussian_filter(rng.standard_normal((D,) * 3), 1.6) * oc.soft_sphere(D, 0.6)
-    f /= f.std()
-    R_true = Rotation.random(n, random_state=seed + 1).as_matrix()
-    P = np.empty((n,) + (D,) * 3)
-    for i in range(n):
-        e = gaussian_filter(rng.standard_normal((D,) * 3), 1.0)
-        P[i] = oc.rotate_volume(f, R_true[i].T) + 0.4 * e / e.std()
-    dR, _ = oc.random_rotations(rng, n, perturb_deg)
-    R_start = np.einsum("nij,njk->nik", R_true, dR)
-    tau = rng.normal(0.0, shift_sd, (n, 3))
-    return P, R_true, R_start, tau
-
-
-def ones_mask(D):
-    return np.ones((D,) * 3, dtype=np.float32)     # the GPU objectives model the wedge themselves; the mask is not used
-
-
 def right_perturb(R, i, w):
     """R with particle i moved by the right perturbation R_i exp(w)."""
     Rk = R.copy()
@@ -96,25 +81,11 @@ def right_perturb(R, i, w):
     return Rk
 
 
-def rel(a, b):
-    """max |a - b| / max |b| (relative to the size of the reference)."""
-    a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-    return float(np.max(np.abs(a - b)) / max(np.max(np.abs(b)), 1e-300))
-
-
-def pose_diff_deg(R1, R2):
-    """Largest angle between corresponding rotations, from the chord: |R1 - R2|_F = 2 sqrt(2) sin(theta / 2). An angle from
-    arccos((tr(R1^T R2) - 1) / 2) cannot resolve rotations closer than about 1e-8 rad (arccos(1 - d) ~ sqrt(2 d), so rounding
-    of the trace alone gives about 3e-6 deg); the chord form resolves rounding-level differences (about 1e-14 deg)."""
-    chord = np.linalg.norm(np.asarray(R1) - np.asarray(R2), axis=(-2, -1)) / np.sqrt(8.0)
-    return float(np.degrees(2.0 * np.arcsin(np.clip(chord, 0.0, 1.0))).max())
-
-
 @pytest.fixture
 def shells(monkeypatch):
-    """Sets SHELLS (1, K + 1) of the three objective modules for one test, as optimise.passes.run_pass does."""
+    """Sets SHELLS (1, K + 1) of the two objective modules for one test, as optimise.passes.run_pass does."""
     def set_k(K):
-        for m in (sg, ss, sf):
+        for m in (sg, ss):
             monkeypatch.setattr(m, "SHELLS", (1, K + 1))
             if hasattr(m, "SHELL_W"):
                 monkeypatch.setattr(m, "SHELL_W", None)
@@ -186,21 +157,32 @@ def test_gpu_value_matches_numpy_definition(shells):
     assert np.max(np.abs(np.asarray(st["zeta"])[1:K + 1] - zn[1:K + 1])) <= 1e-7
 
 
-def test_gpu_matches_fast_objective(shells):
-    """objective.gpu (rotation on the GPU) and objective.fast (rotation on the CPU, scipy) give the same J, rotation gradient
-    and shift gradient: the GPU rotator is meant to repeat the CPU rotator's arithmetic."""
-    D, n, K = 25, 12, 10
-    shells(K)
-    P, _, R, tau = synthetic(D, n, 12)
-    og = sg.Objective(P, ones_mask(D), grad_fields="rotated")
-    of = sf.Objective(P, ones_mask(D), njobs=4, grad_fields="rotated")
+def reference():
+    assert os.path.exists(REFERENCE), (f"{REFERENCE} is missing: make it with tests/gpu/make_reference_values.py (its docstring "
+                                       "says how)")
+    return np.load(REFERENCE)
+
+
+def test_gpu_matches_cpu_rotation_values(shells):
+    """objective.gpu (rotation on the GPU) and the removed CPU-rotation objective (objective.fast at ea1eec1, rotation on the CPU
+    by scipy; stored values) give the same J, rotation gradient and shift gradient: the GPU rotator is meant to repeat the CPU
+    rotator's arithmetic."""
+    c = CPU_ROTATION_CASE
+    shells(c["K"])
+    P, _, R, tau = synthetic(c["D"], c["n"], c["seed"])
+    ref = reference()
+    assert np.array_equal(R, ref["case_R"]) and np.array_equal(tau, ref["case_tau"]), "the synthetic inputs changed"
+    assert rel(P.sum(), ref["case_P_sum"]) <= 1e-12 and rel((P ** 2).sum(), ref["case_P_sumsq"]) <= 1e-12, "the particles changed"
+    og = sg.Objective(P, ones_mask(c["D"]), grad_fields="rotated")
     Jg, stg = og.evaluate(R, tau=tau)
-    Jf, stf = of.evaluate(R, tau=tau)
     gg, tg = og.gradient(R, stg, tau)
-    gf, tf_ = of.gradient(R, stf, tau)
-    e = dict(J=abs(Jg - Jf) / abs(Jf), rot=rel(gg, gf), shift=rel(tg, tf_))
-    print(f"\n[gpu vs fast] relative differences {e}")
+    e = dict(J=abs(Jg - float(ref["cpu_rotation_J"])) / abs(float(ref["cpu_rotation_J"])), rot=rel(gg, ref["cpu_rotation_grad_rot"]),
+             shift=rel(tg, ref["cpu_rotation_grad_shift"]))
+    e_then = dict(J=abs(Jg - float(ref["gpu_J"])) / abs(float(ref["gpu_J"])), rot=rel(gg, ref["gpu_grad_rot"]),
+                  shift=rel(tg, ref["gpu_grad_shift"]))
+    print(f"\n[gpu vs cpu rotation (stored)] relative differences {e}; [gpu vs gpu at {json.loads(str(ref['meta']))['commit'][:7]}] {e_then}")
     assert e["J"] <= 1e-10 and e["rot"] <= 1e-10 and e["shift"] <= 1e-10
+    assert e_then["J"] <= 1e-12 and e_then["rot"] <= 1e-12 and e_then["shift"] <= 1e-12
 
 
 # ---------------------------------------------------------------------------------------------------------------------------
@@ -244,22 +226,6 @@ def test_gpu_gradient_against_finite_differences(shells):
     idx = [0, 3, 5, 7]
     fr, ft = finite_differences(lambda R_, t_: obj.evaluate(R_, ok_fixed=ok, tau=t_)[0], R, tau, idx)
     check_against_fd("gpu finite differences", g_rot[idx], g_t[idx], fr, ft)
-
-
-def weight_volumes(s, n, seed):
-    """Smooth, positive, anisotropic weight volumes on RELION's even box s (index s // 2 is zero frequency), different per
-    particle, all well above WEPS x max inside the shells used, so the counted-voxel set does not change in a difference."""
-    rng = np.random.default_rng(seed)
-    g = np.arange(s, dtype=np.float64) - s // 2
-    Z, Y, X = np.meshgrid(g, g, g, indexing="ij")
-    out = []
-    for _ in range(n):
-        sd = rng.uniform(10, 20, 3)
-        w = np.exp(-(Z ** 2 / (2 * sd[0] ** 2) + Y ** 2 / (2 * sd[1] ** 2) + X ** 2 / (2 * sd[2] ** 2)))
-        m = gaussian_filter(rng.standard_normal((s,) * 3), 3.0)
-        w *= 1.0 + 0.15 * m / m.std()
-        out.append(np.clip(w, 0.05, None).astype(np.float32))
-    return out
 
 
 def test_stream_weight_volume_gradient_against_finite_differences(shells, monkeypatch):
@@ -377,3 +343,21 @@ def test_gpu_repeatability(shells, tmp_path):
           f"J {max(va):.6f} and {max(vb):.6f}")
     assert ka == kb >= 1
     assert dR <= 1e-9 and dt <= 1e-9
+
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# 8: reference trajectories
+# ---------------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("name", list(TRAJECTORIES))
+def test_reference_trajectory(name, tmp_path):
+    """optimise.passes with a fixed K against the trajectory stored from commit ea1eec1 (module docstring, item 8)."""
+    ref = reference()
+    got = trajectory(name, tmp_path)
+    want = {k: ref[f"traj_{name}_{k}"] for k in got}
+    d = dict(pose_deg=pose_diff_deg(got["R"], want["R"]), shift_vox=float(np.abs(got["tau"] - want["tau"]).max()),
+             J_rel=rel(got["J_pass1"], want["J_pass1"]) if len(got["J_pass1"]) == len(want["J_pass1"]) else float("inf"))
+    noise = {k: float(ref[f"noise_{name}_{k}"]) for k in d}
+    print(f"\n[trajectory {name}] accepted {got['accepted'].tolist()} (stored {want['accepted'].tolist()}); differences {d}; "
+          f"two runs at {json.loads(str(ref['meta']))['commit'][:7]} differed by {noise}")
+    assert np.array_equal(got["accepted"], want["accepted"])
+    assert d["pose_deg"] <= 1e-8 and d["shift_vox"] <= 1e-8 and d["J_rel"] <= 1e-11

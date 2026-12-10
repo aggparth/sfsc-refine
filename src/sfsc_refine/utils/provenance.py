@@ -47,7 +47,7 @@ def git_state():
 
 def versions():
     v = {"python": sys.version.split()[0], "platform": platform.platform()}
-    for mod in ("numpy", "scipy", "cupy", "mrcfile", "joblib", "matplotlib", "torch"):
+    for mod in ("numpy", "scipy", "cupy", "mrcfile", "joblib", "matplotlib"):
         try:
             m = __import__(mod)
             v[mod] = getattr(m, "__version__", "unknown")

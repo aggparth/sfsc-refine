@@ -35,8 +35,8 @@ On the voxels with M ≥ 2 of shell r:
     η_r = A_r / B_r                       (spectral SNR)
     ζ_r = η_r / (2 + η_r)                 (the FSC this SNR implies between two half-sets)
 
-and the objective is J = Σ_{r=1..K} ζ_r. These are Singla et al.'s definitions (Eqs. 4-9 of the paper, as implemented in
-`objective.sfsc_sums`), with soft weights w_i in place of binary masks; for w_i ∈ {0, 1} they are identical.
+and the objective is J = Σ_{r=1..K} ζ_r. These are Singla et al.'s definitions (Eqs. 4-9 of the paper, as in the original
+implementation, sfsc_util_gpu.py), with soft weights w_i in place of binary masks; for w_i ∈ {0, 1} they are identical.
 
 - **Rotation of a particle.** Fourier zero-padding onto a 2× grid (exact for a band-limited volume), then cubic B-spline
   sampling (`geometry.interp_rotation`, arm `os2o3`). Lower-order interpolation blurs each pose differently, which the

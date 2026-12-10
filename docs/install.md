@@ -13,8 +13,6 @@ pip install -e ".[test]"                     # the package, its command-line pro
 ```
 
 Without conda: `pip install -e ".[gpu,test]"` installs the same packages from PyPI (`cupy-cuda12x` for the GPU).
-The optional extra `torch` is needed only for `ShellSFSC.evaluate(reference=True)`, which recomputes the SFSC total with the
-original implementation (`objective.sfsc_sums`); no pipeline calls it.
 
 Check the installation:
 
@@ -39,7 +37,7 @@ python -m pytest -q tests/gpu                 # add -s to print the measured dif
 ```
 
 `tests/gpu` uses synthetic particles made from fixed seeds (no data, no RELION or EMAN2). It compares the GPU objective with
-an independent NumPy evaluation and with the CPU-rotation objective (`objective.fast`), the streamed objective with the
+an independent NumPy evaluation and with stored values of the removed CPU-rotation objective, the streamed objective with the
 GPU-resident one, and both gradients (also in the weight-volume mode of the RELION 5 External job) with central finite
 differences, then runs `optimise.passes` end to end with `--code=gpu` and `--code=stream` and checks repeatability. The
 tolerances and the reasons for them are in the module docstring of `tests/gpu/test_gpu_objective.py`. Without a visible GPU
