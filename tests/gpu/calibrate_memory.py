@@ -8,7 +8,10 @@ accepted steps (optimise.passes.run_pass: the pipelines' switches, shifts on, sh
 least squares, per voxel of the box (V = D^3):
   gpu       peak / V = GPU_PARTICLE n + GPU_GBATCH gbatch + GPU_FIXED
   stream    peak / V = STREAM_SBATCH sbatch + STREAM_GBATCH gbatch + STREAM_FIXED            (no coefficient cache)
-  WVOL      weight volumes on RELION's box s = D - 1: the excess over the plain stream fit / (sbatch s^3), largest of the cases
+  stream with weight volumes (RELION's box s = D - 1), the same grid and form with its own coefficients
+            peak / V = STREAM_WVOL_SBATCH sbatch + STREAM_WVOL_GBATCH gbatch + STREAM_WVOL_FIXED
+            (the weight-volume gradient holds other arrays than the plain one, fewer per batched particle, so its peak is not
+            the plain peak plus a term for the weight volumes; 10 Dec 2026: a single added term fitted 0 and overestimated by 40 %)
   COEF      a run with a coefficient cache of CACHE_PARTICLES particles: the excess over the run without / (cached V); the
             counted value is 64 (float64 on the 2x grid); stored as COEF_measured for the record, the planner keeps the count
 CONTEXT_GB: GPU memory in use (nvidia-smi) at the end, less before CuPy started, less what CuPy's pool still holds: the CUDA
@@ -32,8 +35,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gpu_inputs as gi                                     # noqa: E402
 
 GPU_GRID = [(D, n, g) for D in (25, 41) for n in (8, 16, 32) for g in (2, 8)]
-STREAM_GRID = [(D, 40, s, g) for D in (25, 41) for s in (5, 10, 20) for g in (1, 4, 8)]
-WVOL_GRID = [(41, 40, s, 4) for s in (5, 10, 20)]
+STREAM_GRID = [(D, 40, s, g) for D in (25, 41) for s in (5, 10, 20, 40) for g in (1, 4, 8)]   # evaluation batches up to the
+WVOL_GRID = STREAM_GRID                                                                     # planner's largest, 40
 CACHE_CASE, CACHE_PARTICLES = (41, 40, 10, 4), 20
 STEPS = 3
 
@@ -135,15 +138,17 @@ def main():
     B = np.array([[r["sbatch"], r["gbatch"], 1.0] for r in rows["stream"]])
     z = np.array([r["peak_bytes"] / r["D"] ** 3 for r in rows["stream"]])
     cs, _ = nnls(B, z)
-    plain = lambda r: (cs[0] * r["sbatch"] + cs[1] * r["gbatch"] + cs[2]) * r["D"] ** 3
-    w = [max(0.0, r["peak_bytes"] - plain(r)) / (r["sbatch"] * (r["D"] - 1) ** 3) for r in rows["wvol"]]
+    Bw = np.array([[r["sbatch"], r["gbatch"], 1.0] for r in rows["wvol"]])
+    zw = np.array([r["peak_bytes"] / r["D"] ** 3 for r in rows["wvol"]])
+    cw, _ = nnls(Bw, zw)
     c0, c1 = rows["cache"]
     coef = (c1["peak_bytes"] - c0["peak_bytes"]) / (CACHE_PARTICLES * c1["D"] ** 3)
     fit = dict(GPU_PARTICLE=cg[0], GPU_GBATCH=cg[1], GPU_FIXED=cg[2], STREAM_SBATCH=cs[0], STREAM_GBATCH=cs[1],
-               STREAM_FIXED=cs[2], WVOL_SBATCH=max(w))
+               STREAM_FIXED=cs[2], STREAM_WVOL_SBATCH=cw[0], STREAM_WVOL_GBATCH=cw[1], STREAM_WVOL_FIXED=cw[2])
     if context is not None:
         fit["CONTEXT_GB"] = context
-    err = dict(gpu=float(np.max(np.abs(A @ cg - y) / y)), stream=float(np.max(np.abs(B @ cs - z) / z)))
+    err = dict(gpu=float(np.max(np.abs(A @ cg - y) / y)), stream=float(np.max(np.abs(B @ cs - z) / z)),
+               stream_wvol=float(np.max(np.abs(Bw @ cw - zw) / zw)))
     import sfsc_refine
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(sfsc_refine.__file__))))
     commit = subprocess.run(["git", "-C", root, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()

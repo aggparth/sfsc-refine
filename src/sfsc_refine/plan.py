@@ -18,12 +18,16 @@ Without a GPU there is no plan (the objectives need one).
 
 Memory per half (`footprint`), bytes per voxel of the box (V = D^3) plus one CUDA context per process (CONTEXT_GB):
   gpu     GPU_PARTICLE x n + GPU_GBATCH x gbatch + GPU_FIXED
-  stream  COEF x cached + STREAM_SBATCH x sbatch + STREAM_GBATCH x gbatch + STREAM_FIXED     (+ WVOL_SBATCH x sbatch x s^3)
+  stream  COEF x cached + STREAM_SBATCH x sbatch + STREAM_GBATCH x gbatch + STREAM_FIXED
+          with weight volumes the same form with STREAM_WVOL_SBATCH, STREAM_WVOL_GBATCH, STREAM_WVOL_FIXED (fitted on their own:
+          the weight-volume gradient holds other arrays than the plain one, fewer per batched particle)
 Counted values (b, from the arrays in objective.gpu and objective.stream; COUNTED): COEF = 64 (float64 spline coefficients on
 the 2x grid), a particle set = 12 (a rotated particle in float64, its wedge weights in float32); GPU_PARTICLE = 64 + 3 x 12
 (coefficients, the current and trial sets and one more: an upper count), GPU_GBATCH = STREAM_GBATCH - 12 = 300 (the gradient's
 working arrays per batched particle, an upper count of the temporaries), STREAM_SBATCH = 12, STREAM_FIXED = 64 + 600 (one
-particle's coefficients and the per-voxel tables), WVOL_SBATCH = 4 (a float32 weight volume). A calibration file measured on a
+particle's coefficients and the per-voxel tables); with weight volumes STREAM_WVOL_SBATCH = 16 (the rotated particle and its
+weight volume, both float64), STREAM_WVOL_GBATCH = STREAM_GBATCH (the plain gradient's count, an upper count for this one),
+STREAM_WVOL_FIXED = STREAM_FIXED + 8 (one weight volume's spline coefficients). A calibration file measured on a
 GPU (`tests/gpu/calibrate_memory.py`, a least-squares fit of measured peaks) replaces them: CALIBRATION.
 Host memory (advisory): the particles, float64 (float32 with the External job's host_float32), and the weight volumes.
 `record(folder, problem)` writes the machine and the plan into a run folder (plan.json); in this version the pipelines call it
@@ -37,8 +41,10 @@ from sfsc_refine.utils.errors import program
 GIB = 2 ** 30
 CALIBRATION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "memory_calibration.json")
 COUNTED = dict(COEF=64.0, GPU_PARTICLE=100.0, GPU_GBATCH=300.0, GPU_FIXED=600.0, STREAM_SBATCH=12.0, STREAM_GBATCH=312.0,
-               STREAM_FIXED=664.0, WVOL_SBATCH=4.0, CONTEXT_GB=0.5, source="counted (not calibrated)")
-FITTED = ("GPU_PARTICLE", "GPU_GBATCH", "GPU_FIXED", "STREAM_SBATCH", "STREAM_GBATCH", "STREAM_FIXED", "WVOL_SBATCH", "CONTEXT_GB")
+               STREAM_FIXED=664.0, STREAM_WVOL_SBATCH=16.0, STREAM_WVOL_GBATCH=312.0, STREAM_WVOL_FIXED=672.0, CONTEXT_GB=0.5,
+               source="counted (not calibrated)")
+FITTED = ("GPU_PARTICLE", "GPU_GBATCH", "GPU_FIXED", "STREAM_SBATCH", "STREAM_GBATCH", "STREAM_FIXED", "STREAM_WVOL_SBATCH",
+          "STREAM_WVOL_GBATCH", "STREAM_WVOL_FIXED", "CONTEXT_GB")
 EVAL_BATCHES = (40, 35, 30, 25, 20, 15, 10, 5)          # multiples of the sums' batch, 5 (the summation order is fixed by it)
 GRAD_BATCHES = (8, 4, 2, 1)
 
@@ -94,16 +100,18 @@ class ExecutionPlan:
 
 
 def footprint(code, n, D, gbatch=8, sbatch=40, cache_particles=0, wvol_box=None, m=None):
-    """Bytes of GPU memory per half (module docstring), without the CUDA context."""
+    """Bytes of GPU memory per half (module docstring), without the CUDA context. wvol_box: RELION's box s of the weight
+    volumes, or None; their GPU arrays are on this box D (s + 1), so s itself enters only the host memory (`host_need`)."""
     m = model() if m is None else m
     V = float(D) ** 3
     if code == "gpu":
         b = n * m["GPU_PARTICLE"] + min(gbatch, n) * m["GPU_GBATCH"] + m["GPU_FIXED"]
     elif code == "stream":
-        b = cache_particles * m["COEF"] + min(sbatch, n) * m["STREAM_SBATCH"] + min(gbatch, n) * m["STREAM_GBATCH"] + m["STREAM_FIXED"]
+        k = "STREAM_" if wvol_box is None else "STREAM_WVOL_"
+        b = cache_particles * m["COEF"] + min(sbatch, n) * m[k + "SBATCH"] + min(gbatch, n) * m[k + "GBATCH"] + m[k + "FIXED"]
     else:
         raise ValueError(code)
-    return b * V + (0.0 if wvol_box is None else m["WVOL_SBATCH"] * min(sbatch, n) * float(wvol_box) ** 3)
+    return b * V
 
 
 def host_need(problem, halves_at_once):
