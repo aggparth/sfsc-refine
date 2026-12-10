@@ -73,22 +73,24 @@ from sfsc_refine import config
 from sfsc_refine.fsc import wedge_average as fa                  # before any output redirection: it reconfigures stdout on import
 from sfsc_refine.objective import shell_sfsc as oc
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-SETS = dict(ribosome_unaligned=os.path.join(HERE, "DATA", "ribosome_unaligned_bin2"),
-            ribosome_aligned=os.path.join(HERE, "DATA", "ribosome_aligned_bin2"),
-            groel_label0=os.path.join(HERE, "DATA", "groel_label0_prep"),
-            groel_label1=os.path.join(HERE, "DATA", "groel_label1_prep"),
-            ribosome_aligned_full=os.path.join(HERE, "DATA", "ribosome_aligned_full"),    # 121^3 at 2.62 A
-            ribosome_1400_n500=os.path.join(HERE, "DATA", "ribosome_1400_n500"),           # the 1400 ribosomes, nested subsets
-            ribosome_1400_n1000=os.path.join(HERE, "DATA", "ribosome_1400_n1000"),         # in original orientations
-            ribosome_1400_n1400=os.path.join(HERE, "DATA", "ribosome_1400_n1400"),
-            ribosome_aligned_flip2=os.path.join(HERE, "DATA", "ribosome_aligned_bin2_flip2"),   # tomogram 2's inversion undone
-            ribosome_unaligned_flip2=os.path.join(HERE, "DATA", "ribosome_unaligned_bin2_flip2"),   # unaligned 500, same correction
-            ribosome_1400_n500_flip2=os.path.join(HERE, "DATA", "ribosome_1400_n500_flip2"),       # 1400 subsets, same correction
-            ribosome_1400_n1000_flip2=os.path.join(HERE, "DATA", "ribosome_1400_n1000_flip2"),
-            ribosome_1400_n1400_flip2=os.path.join(HERE, "DATA", "ribosome_1400_n1400_flip2"),
-            apoferritin_free=os.path.join(HERE, "DATA", "apoferritin_free_bin2"),          # EMPIAR-10171 free particles
-            empiar11843_t00293=os.path.join(HERE, "DATA", "empiar11843_t00293"))     # EMPIAR-11843, one tomogram
+# the data setting (config/paths.local.ini or SFSC_DATA; default <repository>/DATA), read once at import; --data=DIR
+# overrides it for one run (load)
+DATA = config.get("data")
+SETS = dict(ribosome_unaligned=os.path.join(DATA, "ribosome_unaligned_bin2"),
+            ribosome_aligned=os.path.join(DATA, "ribosome_aligned_bin2"),
+            groel_label0=os.path.join(DATA, "groel_label0_prep"),
+            groel_label1=os.path.join(DATA, "groel_label1_prep"),
+            ribosome_aligned_full=os.path.join(DATA, "ribosome_aligned_full"),    # 121^3 at 2.62 A
+            ribosome_1400_n500=os.path.join(DATA, "ribosome_1400_n500"),           # the 1400 ribosomes, nested subsets
+            ribosome_1400_n1000=os.path.join(DATA, "ribosome_1400_n1000"),         # in original orientations
+            ribosome_1400_n1400=os.path.join(DATA, "ribosome_1400_n1400"),
+            ribosome_aligned_flip2=os.path.join(DATA, "ribosome_aligned_bin2_flip2"),   # tomogram 2's inversion undone
+            ribosome_unaligned_flip2=os.path.join(DATA, "ribosome_unaligned_bin2_flip2"),   # unaligned 500, same correction
+            ribosome_1400_n500_flip2=os.path.join(DATA, "ribosome_1400_n500_flip2"),       # 1400 subsets, same correction
+            ribosome_1400_n1000_flip2=os.path.join(DATA, "ribosome_1400_n1000_flip2"),
+            ribosome_1400_n1400_flip2=os.path.join(DATA, "ribosome_1400_n1400_flip2"),
+            apoferritin_free=os.path.join(DATA, "apoferritin_free_bin2"),          # EMPIAR-10171 free particles
+            empiar11843_t00293=os.path.join(DATA, "empiar11843_t00293"))     # EMPIAR-11843, one tomogram
 STREAM = False   # True for --code=stream: the --code=gpu path with the streamed objective (objective.stream)
 FAST_VARIANT = dict(grad_fields="rotated", step_rule="grow", stop_rel=1e-6)   # switches of objective.fast (--code=fast, gpu)
 CAP = 3000

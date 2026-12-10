@@ -84,7 +84,7 @@ EMAN2 or RELION ([method.md](docs/method.md), section 5).
 git clone <repository URL> sfsc-refine && cd sfsc-refine
 conda env create -f environment.yml && conda activate sfsc-refine
 pip install -e ".[test]"
-CUDA_VISIBLE_DEVICES="" pytest tests/cpu            # 51 tests, ~25 s, no GPU and no data needed
+CUDA_VISIBLE_DEVICES="" pytest tests/cpu            # 52 tests, ~25 s, no GPU and no data needed
 python -m pytest -q tests/gpu                       # on a GPU machine, with pip install -e ".[gpu,test]"
 cp config/paths.example.ini config/paths.local.ini  # then set your data folders and programs
 ```

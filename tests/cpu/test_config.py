@@ -1,7 +1,10 @@
 """Machine-specific settings (sfsc_refine.config): defaults, the INI file, environment overrides, and the files that
 provenance records hash."""
 import ast
+import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -93,3 +96,17 @@ def test_fingerprints_compute():
     assert len(shell_sfsc.checks_fingerprint(["pipelines/simulated.py"])) == 16
     assert config.package_file(shell_sfsc.__file__) == "objective/shell_sfsc.py"
 
+
+def test_real_data_sets_follow_the_data_setting(tmp_path):
+    """The real-data sets (pipelines.real_data.SETS, also read by real_baselines, relion.prepare and relion.score) are folders of
+    the data setting. Version 9878894 looked for them in src/sfsc_refine/pipelines/DATA. A fresh interpreter, because SETS is
+    built at import."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SFSC_")}
+    env.update(SFSC_DATA=str(tmp_path / "d"), SFSC_CONFIG=str(tmp_path / "none.ini"),
+               PYTHONPATH=os.pathsep.join([str(config.REPO_ROOT / "src")] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else [])))
+    code = "import json; from sfsc_refine.pipelines import real_data as r; print(json.dumps(r.SETS))"
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout
+    sets = json.loads(out.strip().splitlines()[-1])
+    assert len(sets) > 10
+    wrong = {k: v for k, v in sets.items() if os.path.dirname(v) != str(tmp_path / "d")}
+    assert not wrong, wrong

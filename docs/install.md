@@ -19,7 +19,7 @@ original implementation (`objective.sfsc_sums`); no pipeline calls it.
 Check the installation:
 
 ```bash
-CUDA_VISIBLE_DEVICES="" pytest tests/cpu      # 51 tests, about 25 s; no GPU, no data needed
+CUDA_VISIBLE_DEVICES="" pytest tests/cpu      # 52 tests, about 25 s; no GPU, no data needed
 python -m sfsc_refine.config                  # every setting, its value and where it came from
 ```
 
