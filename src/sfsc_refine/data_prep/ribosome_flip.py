@@ -13,7 +13,7 @@ numbering of the 1400-particle set).
   apply_flip(F, numbers, signs)   the sign flip applied to a stack of volumes
   main()             writes the flipped set
 
-    python -m sfsc_refine.data_prep.ribosome_flip [--signs=<ctf-check run folder>] [--src=ribosome_aligned_bin2]
+    python -m sfsc_refine.data_prep.ribosome_flip --signs=<ctf-check run folder> [--src=ribosome_aligned_bin2]
                                                   [--dst=ribosome_aligned_bin2_flip2] [--labels=list|scores]
 Output: <data>/<dst>/ particle_<n>.mrc, start_R.npy, manifest.json; and a record in a run folder ribosome-flip-prep.
 (<data> is config.get("data").)
@@ -70,7 +70,10 @@ def main():
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
     src = os.path.join(config.get("data"), arg("src", "ribosome_aligned_bin2"))
     dst = os.path.join(config.get("data"), arg("dst", "ribosome_aligned_bin2_flip2"))
-    signs_run = arg("signs", "Run_ribosome-ctf-check_2026-11-15_2am_b")
+    signs_run = arg("signs", None)
+    if signs_run is None:
+        raise SystemExit("--signs=RUN is needed: the run folder of the contrast-transfer-function check (ctf_check.json, "
+                         "key empirical_signs)")
     assert not os.path.exists(dst), f"{dst} exists: not overwritten"
     out, _ = oc.run_folder("ribosome-flip-prep")
     signs = json.load(open(runs.RESULTS_HOME / signs_run / "ctf_check.json"))["empirical_signs"]

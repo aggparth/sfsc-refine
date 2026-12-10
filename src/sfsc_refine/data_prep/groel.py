@@ -10,7 +10,7 @@ Input: the GroEL folder under the setting `source_data` (read only); output unde
             average is moved to the real-space rotation centre (D-1)/2 = 15.5 by a Fourier (cyclic, sub-voxel) shift of every
             particle of the label: a cyclic shift changes no content, only where it sits against the rotation centre and the
             objective's sphere. The centre is measured again after the shift.
-  masks     Q_i = G Q_m,i: each stored mask's fitted frame (data_prep.groel_mask, file stored_mask_Q.npy of its run folder) with
+  masks     Q_i = G Q_m,i: each stored mask's fitted frame (data_prep.groel_mask, file stored_mask_Q.npy of its run folder, --fit-run) with
             its beam and measured-centre axes swapped by G; where that is more than 10 deg (beam) or 15 deg (tilt axis) from
             the particle's own data fit Q_f,i (file fitted_Q.npy), Q_f,i is used instead. One wedge for all, of HALF_ANGLE 66 deg
             (the size of the stored masks): groel_wedge_mask_32_66deg.mrc (centred at D//2, radius D/2 - 1);
@@ -21,7 +21,7 @@ Input: the GroEL folder under the setting `source_data` (read only); output unde
             re-centred particle, low-passed at 40, 24 and 21 A; the half-map Fourier shell correlation (FSC) at the start poses
             per label (k_selection.cutoff.k_of with the wedge file turned by Q_i).
 
-    python -m sfsc_refine.data_prep.groel
+    python -m sfsc_refine.data_prep.groel --fit-run=<the run folder sfsc-prep-groel-mask wrote>
 Output: <data>/groel_label<0|1>_prep/ (particle_<num>.mrc, start_R.npy, manifest.json), <data>/groel_wedge_mask_32_66deg.mrc;
         a run folder groel-prep (provenance, groel_prep.json); <data> is config.get("data").
 
@@ -29,6 +29,7 @@ Was: groel_prep.py.
 """
 import json
 import os
+import sys
 import time
 
 import numpy as np
@@ -38,7 +39,6 @@ from sfsc_refine.data_prep import groel_mask as gmf
 from sfsc_refine.data_prep import checks as rdc
 
 OUT_DATA = config.get("data")
-FIT_RUN = "Run_groel-mask-fit_2026-11-04_4pm"
 HALF_ANGLE, APIX, LP = 66.0, 12.0, 42.0   # pixel size 12 A per voxel; LP = 42 A is shell 32 x 12 / 42 = 9.1 of the 32^3 box
 G = np.array([[0, 0, 1], [0, 1, 0], [1, 0, 0.]])
 
@@ -79,9 +79,13 @@ def main():
     from sfsc_refine.utils import provenance as provenance
     from sfsc_refine.utils import paths as runs
     from sfsc_refine.k_selection import cutoff as c1b
+    fit = [a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--fit-run=")]
+    if len(fit) != 1:
+        raise SystemExit("--fit-run=RUN is needed: the run folder that sfsc-prep-groel-mask wrote (stored_mask_Q.npy, fitted_Q.npy)")
+    fit_run = fit[0]
     provenance.require_clean_tree(False)
     out, _ = oc.run_folder("groel-prep")
-    oc.write_provenance(str(out), [config.package_file(__file__), "data_prep/groel_mask.py"], dict(fit_run=FIT_RUN, half_angle=HALF_ANGLE, lowpass_A=LP))
+    oc.write_provenance(str(out), [config.package_file(__file__), "data_prep/groel_mask.py"], dict(fit_run=fit_run, half_angle=HALF_ANGLE, lowpass_A=LP))
     t0 = time.time()
     cfg = json.load(open(os.path.join(gmf.G_DIR, "data_config.json")))
     names = [os.path.basename(r["subtomogram"]) for r in cfg]
@@ -89,8 +93,8 @@ def main():
     P = np.stack([rdc.read_mrc(os.path.join(gmf.G_DIR, "all_rotated_mrc", f)) for f in names]).astype(np.float64)
     P = (P - P.mean(axis=(1, 2, 3), keepdims=True)) / P.std(axis=(1, 2, 3), keepdims=True)
     n, D = P.shape[:2]
-    Qm = np.load(runs.RESULTS_HOME / FIT_RUN / "stored_mask_Q.npy")
-    Qf = np.load(runs.RESULTS_HOME / FIT_RUN / "fitted_Q.npy")
+    Qm = np.load(runs.RESULTS_HOME / fit_run / "stored_mask_Q.npy")
+    Qf = np.load(runs.RESULTS_HOME / fit_run / "fitted_Q.npy")
     Qc = np.einsum("ij,njk->nik", G, Qm)
     far = (gmf.line_angle(Qc[:, 0], Qf[:, 0]) > 10) | (gmf.line_angle(Qc[:, 1], Qf[:, 1]) > 15)
     Q = np.where(far[:, None, None], Qf, Qc)

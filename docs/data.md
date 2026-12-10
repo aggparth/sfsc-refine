@@ -70,8 +70,8 @@ References: [references.md](references.md).
 - **Prepare.** First `sfsc-prep-groel-mask`: the stored masks do not belong to their particles (a particle's own mask holds
   more of its power than other masks in none of the 786 cases), so each particle's wedge orientation is fitted from its data.
   Then `sfsc-prep-groel`: one set per label, re-centred, turned back by the corrected mask orientations, one 66° wedge.
-- **Dependency.** `data_prep.groel` reads the fit from a fixed run-folder name (`FIT_RUN` in the module). On a new machine,
-  set it to the run folder that `sfsc-prep-groel-mask` wrote.
+- **Dependency.** `sfsc-prep-groel` reads the fit from the run folder that `sfsc-prep-groel-mask` wrote, given as
+  `--fit-run=RUN`.
 
 ## Apoferritin (EMPIAR-10171)
 
