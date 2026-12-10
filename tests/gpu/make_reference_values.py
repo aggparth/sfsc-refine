@@ -69,7 +69,7 @@ def main(out):
         assert np.array_equal(a["accepted"], b["accepted"]), (name, a["accepted"], b["accepted"])
         vals.update({f"traj_{name}_{k}": v for k, v in a.items()})
         noise = dict(pose_deg=gi.pose_diff_deg(a["R"], b["R"]), shift_vox=float(np.abs(a["tau"] - b["tau"]).max()),
-                     J_rel=gi.rel(b["J_pass1"], a["J_pass1"]))
+                     J_rel=gi.rel(b["J_steps"], a["J_steps"]))
         vals.update({f"noise_{name}_{k}": np.float64(v) for k, v in noise.items()})
         print(f"[trajectory {name}] two runs differ by {noise}", flush=True)
 

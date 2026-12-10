@@ -79,7 +79,8 @@ def pose_diff_deg(R1, R2):
 def trajectory(name, outdir):
     """Reference trajectory `name` (TRAJECTORIES) with the package on the path: optimise.passes on TRAJECTORY_CASE with the
     pipelines' switches (real_data.FAST_VARIANT) and a fixed K. The module settings it needs are set here and restored after.
-    Returns dict(R, tau, accepted per pass, J_start / J_end per pass, J of every accepted step of pass 1)."""
+    Returns dict(R, tau, accepted per pass, J_start / J_end per pass, J_steps: J at the start and after every accepted step of
+    every pass, in order)."""
     import json
     from sfsc_refine.objective import stream as ss
     from sfsc_refine.optimise import passes as tp
@@ -99,7 +100,9 @@ def trajectory(name, outdir):
     finally:
         tp.HOST_FLOAT32 = saved["HOST_FLOAT32"]
         ss.WVOL, ss.WSCALE, ss.SBATCH, ss.GBATCH = saved["WVOL"], saved["WSCALE"], saved["SBATCH"], saved["GBATCH"]
-    logs = json.load(open(os.path.join(str(outdir), "pass1", "algorithm_logs.json")))
+    J = []
+    for ps in range(1, len(info) + 1):
+        logs = json.load(open(os.path.join(str(outdir), f"pass{ps}", "algorithm_logs.json")))
+        J += [logs[k]["valueSFSC"] for k in sorted(logs, key=int)]
     return dict(R=np.asarray(R), tau=np.asarray(tau), accepted=np.array([p["accepted"] for p in info]),
-                J_start=np.array([p["J_start"] for p in info]), J_end=np.array([p["J_end"] for p in info]),
-                J_pass1=np.array([logs[k]["valueSFSC"] for k in sorted(logs, key=int)]))
+                J_start=np.array([p["J_start"] for p in info]), J_end=np.array([p["J_end"] for p in info]), J_steps=np.array(J))

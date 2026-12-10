@@ -32,9 +32,12 @@ modules; they are recorded in its maths log and work log):
      differences are printed (pytest -s shows them).
   8. Reference trajectories: optimise.passes with a fixed K (gpu, stream, and stream with weight volumes and float32 particles
      on the host, the External job's mode), up to 10 accepted steps in each of 2 passes, against the trajectories stored from
-     commit ea1eec1 (tests/data/gpu_reference.npz): the same accepted steps per pass, poses within 1e-8 deg, shifts within 1e-8
-     voxels, J of every accepted step of pass 1 within relative 1e-11. This guards the clean-up of the GPU code: any change of
-     what it computes shows here. The stored file also holds the difference between two runs at ea1eec1 (printed).
+     commit ea1eec1 (tests/data/gpu_reference.npz): the same accepted steps per pass and, on the GPU model that made the stored
+     values, J at every accepted step within relative 1e-12 (two runs of the same code on one machine first differ above 1e-12
+     at accepted step 39-55 in the package reproduction study, claim pkg-repro-step1-ribo-same-path), poses within 1e-9 deg
+     and shifts within 1e-9 voxels; on another GPU model, where the rounding differs, relative 1e-9, 1e-6 deg and 1e-6 voxels.
+     This guards the clean-up of the GPU code: any change of what it computes shows here. The stored file also holds the
+     difference between two runs at ea1eec1 (printed).
 
 Run:  pip install -e ".[gpu,test]"  then  python -m pytest -q tests/gpu   (add -s to see the measured differences).
 """
@@ -354,10 +357,14 @@ def test_reference_trajectory(name, tmp_path):
     ref = reference()
     got = trajectory(name, tmp_path)
     want = {k: ref[f"traj_{name}_{k}"] for k in got}
+    meta = json.loads(str(ref["meta"]))
+    same_gpu = cp.cuda.runtime.getDeviceProperties(0)["name"].decode() == meta["gpu"]
+    tol = dict(pose_deg=1e-9, shift_vox=1e-9, J_rel=1e-12) if same_gpu else dict(pose_deg=1e-6, shift_vox=1e-6, J_rel=1e-9)
     d = dict(pose_deg=pose_diff_deg(got["R"], want["R"]), shift_vox=float(np.abs(got["tau"] - want["tau"]).max()),
-             J_rel=rel(got["J_pass1"], want["J_pass1"]) if len(got["J_pass1"]) == len(want["J_pass1"]) else float("inf"))
+             J_rel=rel(got["J_steps"], want["J_steps"]) if len(got["J_steps"]) == len(want["J_steps"]) else float("inf"))
     noise = {k: float(ref[f"noise_{name}_{k}"]) for k in d}
     print(f"\n[trajectory {name}] accepted {got['accepted'].tolist()} (stored {want['accepted'].tolist()}); differences {d}; "
-          f"two runs at {json.loads(str(ref['meta']))['commit'][:7]} differed by {noise}")
+          f"two runs at {meta['commit'][:7]} on {meta['gpu']} differed by {noise}"
+          + ("" if same_gpu else f"; another GPU model here, so the looser bounds {tol}"))
     assert np.array_equal(got["accepted"], want["accepted"])
-    assert d["pose_deg"] <= 1e-8 and d["shift_vox"] <= 1e-8 and d["J_rel"] <= 1e-11
+    assert all(d[k] <= tol[k] for k in tol), (d, tol)
