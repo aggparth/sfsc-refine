@@ -67,7 +67,7 @@ those lines.
 | Module | Was | What it holds |
 |---|---|---|
 | `sfsc_refine.k_selection.cutoff` | `c1b_cutoff_datadriven.py` | Shell cutoff K chosen from the data: the half-map FSC of the even and odd particles at the current poses |
-| `sfsc_refine.k_selection.kratchet` | `kratchet.py` | K ratchet: re-estimating the shell cutoff K during an optimisation from RELION's FSC (Fourier shell correlation) of the current |
+| `sfsc_refine.k_selection.kratchet` | `kratchet.py` | Dynamic K: re-estimating the shell cutoff K during an optimisation from RELION's FSC (Fourier shell correlation) of the current |
 
 ## `objective`
 

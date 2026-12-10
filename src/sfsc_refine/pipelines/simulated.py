@@ -2,19 +2,21 @@
 """SFSC refiner (the SFSC objective plus shifts) on the simulated sets, from EMAN2's, RELION's or the global search's poses.
 
 Each half of each simulated protein is started from EMAN2's or RELION's poses of the iteration chosen by relion.iterations
-(newest_choice), from the poses of pipelines.global_search, or from identity. It is the counterpart of pipelines.real_data
---start-from=eman2_rc:chosen / relion:chosen for the five simulated proteins.
+(newest_choice), from the poses of pipelines.global_search, or from identity (direct). It is the counterpart of
+pipelines.real_data --start=eman2:N / relion:N for the five simulated proteins.
 
 Per protein c and half h (A = even, B = odd index within the protein):
   start   --start=eman2|relion: the newest start-choice run (relion.iterations) for this set, program and source run whose check
           passed for the protein and which scored all iterations: its pair pick, else this half's own pick; the poses of that
           iteration converted as there (EMAN2: R as its final_R.npy, shifts with the axes reversed, signs +, as is; RELION: as
           relion.baseline imports run_data.star); the mean shift removed (a common shift only moves the map).
-          --start=global|global_dk: the poses of pipelines.global_search in the source run (<RUN>/c<c>/<half>/global, or global_dk
-          for its Dynamic K mode). --start=identity: R0 = I, tau0 = 0, no source run
+          --start=global-search|global: the poses of pipelines.global_search in the source run (<RUN>/c<c>/<half>/global_dk, its
+          Dynamic K mode, or global, on 8 shells). --start=direct: R0 = I, tau0 = 0, no source run. Old spellings still work,
+          with a note: --start=identity (now direct), --start=global_dk (global-search)
   K       Dynamic K between the halves (k_selection.kratchet): the starting K once from both halves' start poses by RELION's
-          FSC of half A against half B (kratchet.gold_k0, cached per protein), then measured again every --k-update accepted
-          steps (5) and wherever the optimiser stops; K only rises. --relion-work=RUN names the run whose c<k>/relion_average
+          FSC of half A against half B (kratchet.gold_k0, cached per protein; --starting-k=between-halves, the only choice), then
+          measured again every --dynamic-k-every accepted steps (5) and wherever the optimiser stops; K only rises (old spellings
+          --k0=ab, --k-update still work, with a note). --relion-work=RUN names the run whose c<k>/relion_average
           holds RELION's inputs. The two halves exchange poses through a sync folder and take turns on the GPU, so half A and
           half B run as two processes at the same time.
   run     optimise.passes.passes from (R0, tau0): translation on, re-centred between passes, at most 3 passes, the accepted-step
@@ -25,15 +27,16 @@ Per protein c and half h (A = even, B = odd index within the protein):
           start_tau.npy, particle_index.npy, record.json (with the start's run, iteration and rule), provenance.json (the code of
           the invocation that ran the half; provenance_resume<k>.json for each later invocation that resumed it from its
           checkpoint); align.json rebuilt (simulated_eman2.collect)
-  methods METHOD maps --start to the folder name (eman2 -> trans_e2rule, relion -> trans_relstart, identity -> trans_fast,
-          global -> trans_global, global_dk -> trans_globaldk), then _crab (Dynamic K between halves), _rb (--restart-best,
-          under test) and _gpu
+  methods METHOD maps --start to the folder name (eman2 -> sfsc_e2rule, relion -> sfsc_relstart, direct -> sfsc_fast,
+          global -> sfsc_global, global-search -> sfsc_globaldk), then _crab (Dynamic K between halves), _rb (--restart-best,
+          under test) and _gpu. Until 10 Dec 2026 the folders began with trans_ instead of sfsc_: a protein of the run that
+          already has the trans_ folder keeps using it (a finished half is skipped, an unfinished one resumes).
 Nothing here uses the true poses.
 
     python -m sfsc_refine.pipelines.simulated --init --dataset=SET                              (prints RUN=<the new run folder>)
-    python -m sfsc_refine.pipelines.simulated --resume=RUN --dataset=SET --start=eman2|relion|identity|global|global_dk
+    python -m sfsc_refine.pipelines.simulated --resume=RUN --dataset=SET --start=eman2|relion|direct|global-search|global
                                        [--source=RUN] [--clusters=C] [--halves=A|B] [--cap=3000] [--n=N (tests)]
-                                       --relion-work=RUN [--k-update=5] [--code=gpu|stream] [--gpu-turns]
+                                       --relion-work=RUN [--dynamic-k-every=5] [--code=gpu|stream] [--gpu-turns]
                                        [--restart-best]
 Output: results/<date>/<run>/  (the layout of pipelines.simulated_eman2)
 """
@@ -53,9 +56,19 @@ from sfsc_refine import naming
 from sfsc_refine.utils.errors import UserError, program
 
 CAP = 3000
-METHOD = {"eman2": "trans_e2rule", "relion": "trans_relstart",
-          "identity": "trans_fast",
-          "global": "trans_global", "global_dk": "trans_globaldk"}   # global: from pipelines.global_search
+METHOD = {"eman2": "sfsc_e2rule", "relion": "sfsc_relstart",          # keyed by the internal start names, which are recorded
+          "identity": "sfsc_fast",                                     # (start_from) and name the starting-K cache (k0ab_<start>)
+          "global": "sfsc_global", "global_dk": "sfsc_globaldk"}   # global: from pipelines.global_search
+START = {"direct": "identity", "global-search": "global_dk"}   # --start value -> internal start name (the others are the same)
+
+
+def arm_folder(out, c, method):
+    """The arm folder's name for protein c: `method` (sfsc_...), or its name until 10 Dec 2026 (trans_...) when run `out`
+    already has that folder for the protein in either half and no sfsc_ one, so both halves use the same name (their sync
+    folder is named after it)."""
+    old = "trans_" + method[len("sfsc_"):]
+    have = lambda f: any(naming.arm_dir(out, f"c{c}", h, f).exists() for h in ("A", "B"))
+    return old if have(old) and not have(method) else method
 
 
 def start_poses(dataset, start, source, c, h, idx):
@@ -107,8 +120,10 @@ def run_half(Ph, mask, R0, tau0, d, cap, fast_variant, k_update):
 def _options():
     from sfsc_refine.utils.cli import Options
     gone = "not in this package (removed: soft poses, FSC-weighted shells, the pose prior, the shift switches, the count stop)"
-    return Options(values=("dataset", "resume", "start", "source", "clusters", "halves", "cap", "n", "code", "k0", "k-rule",
-                           "k-stop", "k-update", "relion-work"),
+    return Options(values=("dataset", "resume", "start", "source", "clusters", "halves", "cap", "n", "code", "starting-k",
+                           "k-rule", "k-stop", "dynamic-k-every", "relion-work"),
+                   renamed={"start": ("start", {"identity": "direct", "global_dk": "global-search"}),
+                            "k0": ("starting-k", {"ab": "between-halves"}), "k-update": ("dynamic-k-every", None)},
                    flags=("init", "gpu-turns", "restart-best"),
                    removed={k: gone for k in ("soft", "prior", "shift-shells", "freeze-shifts-after-pass", "k-saturate", "fscw",
                                               "fscw-relion")},
@@ -142,11 +157,11 @@ def main():
     if not (ctx.get("simulated_run") or ctx.get("s164")):      # s164: the same mark in runs made before 10 Dec
         raise SystemExit(f"{out}: not a run made by sfsc-simulated --init")
     logs.mkdir(parents=True, exist_ok=True)
-    start, source = args["start"], args.get("source")
+    start, source = START.get(args["start"], args["start"]), args.get("source")
     if not (start == "identity" or source):
-        raise UserError("--source=RUN is needed for --start=eman2|relion|global")
+        raise UserError("--source=RUN is needed for --start=eman2|relion|global-search|global")
     if start not in METHOD:
-        raise UserError(f"--start={start}: one of {', '.join(METHOD)}")
+        raise UserError(f"--start={args['start']}: one of eman2, relion, direct, global-search, global")
     method = METHOD[start]
     clusters = [int(x) for x in args.get("clusters", "0,1,2,3,4").split(",")]
     want = args.get("halves", "A,B").split(",")
@@ -160,12 +175,12 @@ def main():
         raise UserError(f"--code={code}: gpu or stream (the CPU path was removed)")
     if "relion-work" not in args:
         raise UserError("--relion-work=RUN is needed (its c<k>/relion_average holds RELION's inputs for Dynamic K)")
-    if not (args.get("k0", "ab") == "ab" and args.get("k-rule", "gold") == "gold"
+    if not (args.get("starting-k", "between-halves") == "between-halves" and args.get("k-rule", "gold") == "gold"
             and args.get("k-stop", "converged") == "converged"):
         raise UserError("K: starting K and Dynamic K between halves, stopped when converged (the other K options were removed)")
-    kr_args = dict(every=int(args.get("k-update", 5)), rule="gold", stop="converged")   # rule, stop: recorded (the only ones)
-    if kr_args["every"] <= 0:
-        raise UserError("--k-update must be > 0 (Dynamic K)")
+    kr_args = dict(every=int(args.get("dynamic-k-every", 5)), rule="gold", stop="converged")   # rule, stop: recorded (the only
+    if kr_args["every"] <= 0:                                                                   # ones)
+        raise UserError("--dynamic-k-every must be > 0 (Dynamic K)")
     if not ("--gpu-turns" in sys.argv[1:] or STREAM):
         raise UserError("the halves of a simulated set take turns on the GPU: give --gpu-turns, or --code=stream")
     method = method + "_crab"                    # Dynamic K between halves, from the starting K between halves
@@ -180,7 +195,9 @@ def main():
             progress.Tracker(logs, run_dir=out, cap=cap, stop_rel=fast_variant["stop_rel"]) as prog:
         tee = B._Tee(lf, sys.__stdout__, prog)
         with contextlib.redirect_stdout(tee), contextlib.redirect_stderr(tee):
+            new_method = method
             for c in clusters:
+                method = arm_folder(out, c, new_method)
                 P, mask, ids = fca.load_cluster(c, dataset=dataset)
                 for h, idx in fca.halves(len(P)).items():
                     if h not in want:

@@ -1,6 +1,6 @@
 # Method
 
-SFSC refine aligns subtomograms by gradient ascent on the spectral signal-to-noise-ratio-based Fourier shell correlation
+The SFSC refiner aligns subtomograms by gradient ascent on the spectral signal-to-noise-ratio-based Fourier shell correlation
 (SFSC) of Singla et al. (2021). Singla et al. introduced the SFSC as a score for ranking aligned subtomogram clusters; here
 the same quantity, summed over the low-frequency shells, is the objective that the particles' poses are optimised for. Each
 particle i has a rotation R_i ∈ SO(3) and a shift τ_i ∈ R³; the two halves of a data set are aligned separately.
@@ -87,7 +87,7 @@ measured, not set:
 - **Dynamic K between halves** (`k_selection.kratchet.KRatchet`, rule `gold`): every 5 accepted steps the same FSC is measured at
   both halves' current poses (the two halves wait for each other and take turns on the GPU), and K ← max(K, K_new). K is
   measured again whenever the optimiser stops; a rise cancels the stop. K never falls.
-- **Fixed K**: a given K for the whole run (`--K`, or `--k-update=0` to keep the starting K).
+- **Fixed K**: the starting K for the whole run (`--dynamic-k-every=0`; the External job also takes a given K, `--k N`).
 
 The RELION External job uses starting K between halves with Dynamic K between halves by default.
 
@@ -96,8 +96,8 @@ The RELION External job uses starting K between halves with Dynamic K between ha
 The objective is local: it refines poses near a good start. Starts used:
 
 - the data's own stored alignment, or identity for unaligned data;
-- the poses of one iteration of an EMAN2 or RELION refinement of the same half (`pipelines.real_data --start-from`,
-  `pipelines.simulated --start`); the iteration is chosen by a fixed rule on the program's own per-iteration half-map FSC
+- the poses of one iteration of an EMAN2 or RELION refinement of the same half (`pipelines.real_data --start=eman2:N`
+  or `--start=relion:N`, `pipelines.simulated --start=eman2|relion`); the iteration is chosen by a fixed rule on the program's own per-iteration half-map FSC
   and on how far each iteration's poses are from that program's final poses, with no use of true poses (`relion.iterations`);
 - a coarse global search with constrained correlation (`pipelines.global_search`).
 

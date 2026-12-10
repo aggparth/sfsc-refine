@@ -4,7 +4,7 @@
 Purpose: starting poses for the SFSC alignment without EMAN2's or RELION's iterations. It is a standard design: exhaustive
 rotational search with FFT shift search against a low-resolution average, scored by a correlation restricted to each particle's
 measured Fourier region (constrained correlation: Foerster et al. 2008, doi 10.1016/j.jsb.2007.07.006), in small Fourier-cropped
-boxes. The gradient stage (pipelines.real_data --start-from=stored:global) does the refinement.
+boxes. The gradient stage (pipelines.real_data --start=stored:global) does the refinement.
 
 One half at a time (halves stay independent). Inside the half the particles are split into two sub-groups, e (even position)
 and o (odd position); each sub-group is searched against the average of the OTHER sub-group, so no particle is scored against

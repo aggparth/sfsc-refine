@@ -46,7 +46,7 @@ WAIT_S = 4 * 3600                     # longest wait for the other half at one c
 
 
 class GpuTurn:
-    """The GPU for one half of an A-vs-B pair at a time. An exclusive flock on one file in the pair's sync folder; a half holds
+    """The GPU for one half of a between-halves pair at a time. An exclusive flock on one file in the pair's sync folder; a half holds
     it while it computes and gives it up (its GPU arrays freed first) while it waits for the other half at a check and at the end
     of every pass. Nothing in the computation changes; only when each half holds the GPU."""
 
@@ -68,7 +68,7 @@ class GpuTurn:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:                        # the other half holds it: say so (utils.progress shows "waiting")
-            self.log("[kr] waiting for the GPU turn")
+            self.log("[dynamic K] waiting for the GPU turn")
             fcntl.flock(fd, fcntl.LOCK_EX)
         self.fd = fd
         self.waited += time.time() - t0
@@ -123,7 +123,7 @@ def k_from_fsc(j, f, D, N):
 
 
 def gold_k0(cache, work, A, B, relion_work, Q, D, log=print):
-    """Starting K from RELION's A-vs-B FSC at both halves' START poses, computed once and cached (json at `cache`), so both
+    """Starting K from RELION's FSC between halves at both halves' START poses, computed once and cached (json at `cache`), so both
     halves use the same K0 and curve. A, B: dict(idx, R, tau) of each half's start (global particle positions). As a check
     between halves: A and B reconstructed, B's map registered onto A's
     (fsc.averages.register, full search), the move folded into B's poses, B again,
@@ -145,7 +145,7 @@ def gold_k0(cache, work, A, B, relion_work, Q, D, log=print):
             except (OSError, ValueError):
                 owner = 0
             if owner and not os.path.exists(f"/proc/{owner}"):
-                log(f"[kr] gold_k0: the lock's owner {owner} is gone; taking over")
+                log(f"[dynamic K] starting K between halves: the lock's owner {owner} is gone; taking over")
                 lock.unlink(missing_ok=True)
                 return gold_k0(cache, work, A, B, relion_work, Q, D, log)
             if time.time() - t0 > WAIT_S:
@@ -203,7 +203,7 @@ def gold_k0(cache, work, A, B, relion_work, Q, D, log=print):
                  register_B_onto_A=dict(H=reg["H"], H_deg=reg["H_deg"], s=reg["s"], corr=reg["corr"], K=int(Kr)))
     json.dump(dict(K0=K0, j=[int(x) for x in j], f=[float(x) for x in f], extra=extra), open(str(cache) + ".tmp", "w"))
     os.replace(str(cache) + ".tmp", cache)
-    log(f"[kr] K0 from RELION's A-vs-B FSC at the start poses = {K0} (last RELION shell {js} of box {N}) [{time.time() - t0:.0f}s]")
+    log(f"[dynamic K] K0 from RELION's FSC between halves at the start poses = {K0} (last RELION shell {js} of box {N}) [{time.time() - t0:.0f}s]")
     return K0, j, f, extra
 
 
@@ -347,7 +347,7 @@ class KRatchet:
                 os.replace(str(res) + ".tmp", res)
                 return j, f, dict(extra, computed_by=me)
             if not said:                               # once per check (utils.progress shows "waiting")
-                self.log(f"[kr] check {self.seq}: waiting for half {other}")
+                self.log(f"[dynamic K] check {self.seq}: waiting for half {other}")
                 said = True
             wait = WAIT_S * (3 if self.turn is not None else 1)   # with GPU turns: the other half's whole turn
             if time.time() - t0 > wait:
@@ -406,7 +406,7 @@ class KRatchet:
         """K0 from outside, e.g. gold_k0 (between halves at the start); the checks then follow."""
         self.K = int(K0)
         self.history.append(dict(seq=0, pass_=0, k=0, K_new=int(K0), K=self.K, **extra))
-        self.log(f"[kr] K0 = {self.K} ({extra.get('rule')}); updates: "
+        self.log(f"[dynamic K] K0 = {self.K} ({extra.get('rule')}); updates: "
                  + (f"between halves every {self.every} accepted steps" if self.every else "none (fixed K)"))
         if self.restart_best:                          # the crossing of the start (the first pass's start candidate)
             self.xs[0] = first_crossing(j, f)
@@ -419,7 +419,7 @@ class KRatchet:
         K_new, js, j, f, extra, sec = self.measure(R0, tau0)
         self.K = K_new
         self.history.append(dict(seq=0, pass_=0, k=0, K_new=K_new, K=self.K, relion_shell=js, seconds=round(sec, 1), **extra))
-        self.log(f"[kr] K0 = {self.K} (between halves, RELION's FSC; last RELION shell {js} of box {self.N}) [{sec:.0f}s]")
+        self.log(f"[dynamic K] K0 = {self.K} (between halves, RELION's FSC; last RELION shell {js} of box {self.N}) [{sec:.0f}s]")
         if self.restart_best:
             self.xs[0] = first_crossing(j, f)
         self.seq = 1
@@ -436,7 +436,7 @@ class KRatchet:
             self.K = K_new
         self.history.append(dict(seq=self.seq, pass_=self.where[0], k=self.where[1], K_new=K_new, K=self.K, relion_shell=js,
                                  seconds=round(sec, 1), final=bool(final), **extra))
-        self.log(f"[kr] {'FINAL check at the converged poses' if final else 'check'} {self.seq} (pass {self.where[0]}, step {self.where[1]}): "
+        self.log(f"[dynamic K] {'FINAL check at the converged poses' if final else 'check'} {self.seq} (pass {self.where[0]}, step {self.where[1]}): "
                  f"K_new {K_new}, K {old} -> {self.K}"
                  + ((" -> optimiser continues" if rose else " -> converged at this K") if final else "") + f" [{sec:.0f}s]")
         if self.restart_best:                          # this half's state at this check (tau in the pass's frame), K after it

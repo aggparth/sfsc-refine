@@ -54,11 +54,13 @@ otherwise.
 
 | Label | Default | Meaning |
 |---|---|---|
-| `k_update` | 5 | accepted steps between K measurements; 0 keeps the starting K (the halves then run one after the other) |
-| `k_stop` | converged | `converged`: K is measured again whenever the optimiser stops, and a rise cancels the stop; `count`: K is frozen after `k_saturate` checks without a rise |
-| `k_saturate` | 3 | checks without a rise before K is frozen (`k_stop count` only) |
+| `dynamic_k_every` | 5 | accepted steps between K measurements (Dynamic K); 0 keeps the starting K (the halves then run one after the other) |
+| `k_stop` | converged | the only value: K is measured again whenever the optimiser stops, and a rise cancels the stop (`count` and `k_saturate` were removed) |
 | `k` | | a fixed K instead of the measured one |
-| `k0` | ab | how the starting K is measured (half 1 against half 2) |
+| `starting_k` | between_halves | how the starting K is measured: half A (RELION half 1) against half B (RELION half 2); the only value |
+
+The labels `k_update` and `k0` (until 10 Dec 2026) still work: run.out notes the new name. The log calls the halves
+"half A (RELION half 1)" and "half B (RELION half 2)".
 | `cap` | 3000 | accepted-step ceiling per pass |
 | `max_passes` | 3 | passes with re-centring |
 | `sbatch`, `gbatch` | 40, 8 | particles per stream batch and per gradient batch; these set the GPU memory (each particle in a batch holds (2D)³ float64 spline coefficients, 195 MB at D = 145; measured: `sbatch 40` needs more than 11 GB, `sbatch 10 gbatch 8` about 9.2 GB at D = 145) |

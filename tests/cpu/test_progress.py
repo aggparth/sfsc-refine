@@ -115,6 +115,21 @@ def test_external_job_half_logs(tmp_path):
     assert pg.load(tmp_path / "live")[0]["status"] == "running"
 
 
+def test_external_job_half_logs_new_names(tmp_path):
+    """Logs written since 10 Dec 2026 name the halves "half A (RELION half 1)"; Dynamic K's lines begin with [dynamic K]."""
+    h = ["[half A (RELION half 1)] 1667 particles loaded in 40 s; passes (K 23, Dynamic K between halves every 5 accepted steps, "
+         "code stream, weight volumes)"]
+    h += [f"[half A (RELION half 1)] [ga] accepted {k}: SFSC {20 + k / 100:.5f}, mean step 0.01 deg, mean shift step 0.003 vox "
+          f"[{60 * k}s]" for k in (1, 2)]
+    h += ["[half A (RELION half 1)] [dynamic K] check 1: waiting for half B"]
+    (tmp_path / "run_half1.out").write_text("\n".join(h) + "\n")
+    (d,) = pg.load(tmp_path)
+    assert (d["key"], d["n"], d["status"], d["accepted"]) == ("half A (RELION half 1)", 1667, "waiting", 2)
+    a = pg.Arm("x")
+    assert a.feed("[dynamic K] K0 from RELION's FSC between halves at the start poses = 20 (last RELION shell 21 of box 90) "
+                  "[95s]")[0] == "event" and a.K == 20
+
+
 def test_eta_rough():
     J = list(np.cumsum(0.01 * 0.8 ** np.arange(40)) + 20.0)    # gains shrink geometrically
     steps, sec = pg.eta(J, [10.0] * 10, stop_rel=1e-6)
@@ -136,7 +151,8 @@ def test_sfsc_watch(tmp_path, capsys):
 
 
 def test_kratchet_lines_parse(tmp_path, monkeypatch):
-    """The [kr] lines that Dynamic K prints (K0, a check, waiting for the other half, waiting for the GPU turn) are read."""
+    """The [dynamic K] lines that Dynamic K prints (K0, a check, waiting for the other half, waiting for the GPU turn) are read
+    (the [kr] lines of logs written until 10 Dec 2026: pipeline_log above)."""
     from sfsc_refine.k_selection import kratchet as krm
     from sfsc_refine.objective import gpu as sg
     import test_kratchet as tk
@@ -155,7 +171,7 @@ def test_kratchet_lines_parse(tmp_path, monkeypatch):
     th = threading.Thread(target=t2.acquire)
     th.start()
     for _ in range(100):
-        if "[kr] waiting for the GPU turn" in got:
+        if "[dynamic K] waiting for the GPU turn" in got:
             break
         time.sleep(0.05)
     t1.release()
@@ -187,7 +203,7 @@ def test_kratchet_lines_parse(tmp_path, monkeypatch):
     ("pipelines/real_data.py", 'print(f"[{key}] done in {r[\'wall_minutes\']:.1f} min: K {info[\'K_end\']} (from K0 {info[\'K\']}), accepted {info[\'accepted\']}'),
     ("pipelines/simulated.py", 'print(f"[{key}] done before; skipped"'),
     ("pipelines/real_data.py", 'print(f"[{key}] done before; skipped"'),
-    ("relion/external_job.py", 'log(f"[half {h}] {len(sel)} particles loaded in '),
+    ("relion/external_job.py", 'log(f"[{half_label(h)}] {len(sel)} particles loaded in '),
     ("relion/external_job.py", 'log("[done]")'),
 ])
 def test_the_log_formats_read_are_in_the_source(path, fragment):

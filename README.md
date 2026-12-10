@@ -1,6 +1,6 @@
 <div align="center">
 
-# SFSC refine
+# SFSC refiner
 
 **Subtomogram alignment by gradient ascent on the spectral SNR-based Fourier shell correlation**
 
@@ -29,7 +29,7 @@ In subtomogram averaging, thousands of noisy 3D particles cut from cryo-electron
 common frame and averaged. Each particle misses a wedge of Fourier space, and the result is judged by the Fourier shell
 correlation (FSC) between two independently processed halves.
 
-**SFSC refine** treats alignment as one optimisation problem per half. It adjusts the rotations and shifts of *all* particles
+The **SFSC refiner** treats alignment as one optimisation problem per half. It adjusts the rotations and shifts of *all* particles
 of the half together to maximise the spectral signal-to-noise-ratio-based FSC (SFSC) of Singla et al. (2021), a missing-wedge
 aware score of how consistent the aligned particles are, shell by shell. The gradient with respect to every pose is exact and
 computed on the GPU. Only the Fourier shells that the data support are used: that number, K, is measured from the FSC and
@@ -67,7 +67,7 @@ Details and equations: [docs/method.md](docs/method.md).
 
 ## How it differs from the baselines
 
-| | RELION 5 (Refine3D) | EMAN2 (e2spt_align) | SFSC refine |
+| | RELION 5 (Refine3D) | EMAN2 (e2spt_align) | SFSC refiner |
 |---|---|---|---|
 | What is optimised | each particle's pose against a reference map (probabilistic orientation search) | each particle's pose against the current average (correlation) | the SFSC of all particles of a half, jointly |
 | Reference map | yes, updated each iteration | yes, updated each iteration | none: the score is computed from the particles themselves |
@@ -75,7 +75,7 @@ Details and equations: [docs/method.md](docs/method.md).
 | Frequencies used | limited by the FSC at each iteration | all, or a set limit (`--maxres`) | shells 1..K, K measured from the FSC, rising only |
 | Halves | gold-standard | aligned separately here | aligned separately |
 
-SFSC refine is a *local* refiner: it needs a start within reach, such as the data's stored alignment or an iteration of
+The SFSC refiner is a *local* refiner: it needs a start within reach, such as the data's stored alignment or an iteration of
 EMAN2 or RELION ([method.md](docs/method.md), section 5).
 
 ## Installation

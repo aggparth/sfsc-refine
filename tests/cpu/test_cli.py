@@ -148,8 +148,8 @@ def test_documented_commands_pass(doc, cmd):
 
 def test_the_source_reader_finds_options():
     """read_names finds each way the programs read options (else test_options_read_are_declared would pass on nothing)."""
-    assert {"gpu-turns", "restart-best", "allow-dirty", "init", "k-update", "tag", "start-from", "n"} <= \
+    assert {"gpu-turns", "restart-best", "allow-dirty", "init", "dynamic-k-every", "tag", "start", "n"} <= \
         read_names(SRC / "pipelines" / "real_data.py")
     assert {"T", "dry", "classes", "refine_iter_max"} <= read_names(SRC / "pipelines" / "chlamy" / "relion_steps.py")
     assert {"fit-run"} <= read_names(SRC / "data_prep" / "groel.py") and {"project"} <= read_names(SRC / "pipelines" / "chlamy" / "prepare.py")
-    assert {"gpu_turns", "k_update", "in_parts", "o"} <= read_names(SRC / "relion" / "external_job.py")
+    assert {"gpu_turns", "dynamic_k_every", "in_parts", "o"} <= read_names(SRC / "relion" / "external_job.py")

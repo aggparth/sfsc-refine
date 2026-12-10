@@ -2,7 +2,8 @@
 
 One parser (`Arm.feed`) reads a half's log lines: live, as one more output of the log's tee (`Tracker`, in the pipelines and
 the External job's halves), and afterwards from the log files (`sfsc-watch`, for runs made before this module). Kept per arm
-(one half of one method on one set, named as in the log: c0/A/trans_globaldk_crab_gpu, ribosome_unaligned/B/..., half 1):
+(one half of one method on one set, named as in the log: c0/A/sfsc_globaldk_crab_gpu, ribosome_unaligned/B/...,
+half A (RELION half 1)):
   status        starting, running, waiting (for the other half at a Dynamic-K check, or for the GPU turn), done, failed
   pass, step    the pass and the accepted steps in it; accepted (all passes); SFSC after the last accepted step; K
   check         the last Dynamic-K check: its number, K_new and K before -> after, seconds
@@ -40,6 +41,7 @@ STOP_REL = 1e-6                      # real_data.FAST_VARIANT["stop_rel"], for l
 MARK = "<!-- written by sfsc_refine.utils.progress -->"
 
 _KEY = r"(?P<key>[^\]\s]+/[^\]\s]+)"
+_DK = r"^\[(?:dynamic K|kr)\] "          # Dynamic K's lines; "[kr]" and "A-vs-B" in logs written until 10 Dec 2026
 RX = dict(
     start=re.compile(r"^\[" + _KEY + r"\] (?P<n>\d+) particles, start (?P<hm>\d\d:\d\d)"),
     done=re.compile(r"^\[" + _KEY + r"\] done in (?P<min>[\d.]+) min: K (?P<K>\d+)(?P<k0> \(from K0 \d+\))?, accepted (?P<acc>\d+)"),
@@ -53,11 +55,11 @@ RX = dict(
     stop=re.compile(r"^\[ga\] stop: (?P<why>.+?)\s*$"),
     cancel=re.compile(r"^\[ga\] stop cancelled: K rose to (?P<K>\d+)"),
     pass_end=re.compile(r"^\[fast\] pass (?P<p>\d+): K (?P<K>\d+), box \d+, (?P<acc>\d+) accepted"),
-    k0=re.compile(r"^\[kr\] K0 (?:from RELION's A-vs-B FSC at the start poses )?= (?P<K>\d+)"),
-    check=re.compile(r"^\[kr\] (?P<final>FINAL check at the converged poses|check) (?P<seq>\d+) \(pass (?P<p>\d+), step (?P<s>\d+)\): "
+    k0=re.compile(_DK + r"K0 (?:from RELION's (?:A-vs-B FSC|FSC between halves) at the start poses )?= (?P<K>\d+)"),
+    check=re.compile(_DK + r"(?P<final>FINAL check at the converged poses|check) (?P<seq>\d+) \(pass (?P<p>\d+), step (?P<s>\d+)\): "
                      r"K_new (?P<kn>\d+), K (?P<ko>\d+) -> (?P<k>\d+).*\[(?P<sec>\d+)s\]\s*$"),
-    wait_half=re.compile(r"^\[kr\] check (?P<seq>\d+): waiting for half (?P<o>\S+)"),
-    wait_gpu=re.compile(r"^\[kr\] waiting for the GPU turn"),
+    wait_half=re.compile(_DK + r"check (?P<seq>\d+): waiting for half (?P<o>\S+)"),
+    wait_gpu=re.compile(_DK + r"waiting for the GPU turn"),
     traceback=re.compile(r"^Traceback \(most recent call last\):"),
 )
 
@@ -419,8 +421,11 @@ def load(folder):
         return out
     out = []
     for p in sorted(folder.glob("run_half*.out")):
-        h = re.match(r"run_half(\d+)\.out", p.name)
-        for a in parse(open(p, encoding="utf-8", errors="replace"), arm=f"half {h[1]}"):
+        h = int(re.match(r"run_half(\d+)\.out", p.name)[1])
+        lines = open(p, encoding="utf-8", errors="replace").read().splitlines()
+        old = f"half {h}"                    # the External job's name of the half until 10 Dec 2026; since: relion.external_job
+        arm = old if any(s.startswith(f"[{old}] ") for s in lines[:50]) else f"half {'AB'[h - 1]} (RELION half {h})"   # .half_label
+        for a in parse(lines, arm=arm):
             out.append(dict(a.as_dict(), source=str(p), updated=p.stat().st_mtime, live=False))
     for p in sorted(folder.glob("*.log")):
         if p.name == "progress.log":

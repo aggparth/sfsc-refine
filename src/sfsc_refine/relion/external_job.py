@@ -16,17 +16,19 @@ What it does:
        Dynamic K between halves: every 5 accepted steps the same FSC at the current poses of both halves, K <- max(K, K_new), and
        once more whenever the optimiser stops (a rise cancels the stop) (`k_selection.kratchet.KRatchet`).
      The two halves run as two processes (each waits for the other at every check) that take turns on the GPU.
-     Other options: --k_update 0 (K0 kept for the whole run; the halves then run one after the other), --k N (a fixed K).
+     Other options: --dynamic_k_every 0 (K0 kept for the whole run; the halves then run one after the other), --k N (a fixed
+     K). The log calls the halves "half A (RELION half 1)" and "half B (RELION half 2)".
   3. each half on the GPU with the streamed objective in weight-volume mode (`objective.stream`, WVOL):
      `optimise.passes.passes` (code "stream"), with FAST_VARIANT below and translations on;
   4. writes <o>/particles.star (the input star with the six pose columns replaced), <o>/optimisation_set.star (when the input has
      one next to it or --opt_set is given), RELION_OUTPUT_NODES.star, and RELION_JOB_EXIT_SUCCESS (or _FAILURE with the error in
-     <o>/run.err); <o>/ours_external.json records the settings, K (and the ratchet's history), steps and the code version.
+     <o>/run.err); <o>/ours_external.json records the settings, K (and Dynamic K's history), steps and the code version.
 Optional labels: --cap (accepted-step ceiling per pass, 3000) --max_passes (3) --sbatch (40) --gbatch (8) --weps (1e-3) --opt_set (path)
 (GPU memory per half is set by the batches, not by the particle count: each particle in a batch holds its spline coefficients,
 (2D)^3 float64 = 195 MB at D = 145; measured: --sbatch 40 > 11 GB, --sbatch 10 --gbatch 8 ~9.2 GB at D = 145)
---k0 (ab; ab) --k_update (accepted steps between K checks, 5; 0 = K0 fixed) --gpu_turns (1 | 0; 1) --ram_margin (GB left free, 26)
---k (fixed K instead) --halves (1,2 or one of them, for tests; only without Dynamic K).
+--starting_k (between_halves; the only choice) --dynamic_k_every (accepted steps between K checks, 5; 0 = K0 fixed) --gpu_turns
+(1 | 0; 1) --ram_margin (GB left free, 26) --k (fixed K instead) --halves (1,2 or one of them, for tests; only without Dynamic K).
+Old labels still work, with a note in run.out: --k0 ab (now --starting_k between_halves), --k_update (--dynamic_k_every).
 """
 import json
 import os
@@ -44,6 +46,11 @@ from sfsc_refine.utils.errors import UserError, program
 # the values of pipelines.real_data.FAST_VARIANT, repeated here instead of imported
 FAST_VARIANT = dict(grad_fields="rotated", step_rule="grow", stop_rel=1e-6)
 HALF_NAME = {1: "A", 2: "B"}                     # kratchet's names of the two halves (gold rule: A = rlnRandomSubset 1)
+
+
+def half_label(h):
+    """The half's name in the log: "half A (RELION half 1)" ("half 1" in logs written until 10 Dec 2026)."""
+    return f"half {HALF_NAME[h]} (RELION half {h})"
 
 
 class StreamRatchet(krm.KRatchet):
@@ -70,8 +77,25 @@ def args_of(argv):
 
 
 # the labels this job reads (RELION gives o, in_parts, in_3dref, in_mask, j; the rest are the job's own labels)
-LABELS = {"o", "in_parts", "in_3dref", "in_mask", "j", "cap", "max_passes", "sbatch", "gbatch", "weps", "opt_set", "k0", "k_update",
-          "gpu_turns", "ram_margin", "k", "halves", "k_stop", "_child"}
+LABELS = {"o", "in_parts", "in_3dref", "in_mask", "j", "cap", "max_passes", "sbatch", "gbatch", "weps", "opt_set", "starting_k",
+          "dynamic_k_every", "gpu_turns", "ram_margin", "k", "halves", "k_stop", "_child"}
+RENAMED = {"k0": ("starting_k", {"ab": "between_halves"}), "k_update": ("dynamic_k_every", None)}   # old label -> new (10 Dec 2026)
+
+
+def rename_labels(a, log=None):
+    """The labels with the old names in RENAMED replaced by the new ones (a note in the log for each)."""
+    out = {}
+    for k, v in a.items():
+        if k in RENAMED:
+            new, values = RENAMED[k]
+            nv = (values or {}).get(v, v)
+            if new in a and a[new] != nv:
+                raise UserError(f"--{k} {v} and --{new} {a[new]} both given")
+            if log is not None:
+                log(f"[in] label --{k} {v} is now --{new} {nv} (the old label still works)")
+            k, v = new, nv
+        out[k] = v
+    return out
 
 
 def check_labels(a, log):
@@ -80,7 +104,7 @@ def check_labels(a, log):
     import difflib
     if "k_saturate" in a:
         raise UserError("--k_saturate was removed (the count stop); Dynamic K stops when converged")
-    for k in sorted(set(a) - LABELS):
+    for k in sorted(set(a) - LABELS - set(RENAMED)):
         near = difflib.get_close_matches(k, sorted(LABELS - {"_child"}), n=1, cutoff=0.75)
         if near:
             raise UserError(f"unknown label --{k} (did you mean --{near[0]}?); labels: "
@@ -90,10 +114,11 @@ def check_labels(a, log):
 
 def settings(a):
     """The K settings from the labels (defaults: starting K between halves, Dynamic K between halves)."""
-    k = dict(k0=a.get("k0", "ab"), every=int(a.get("k_update", 5)), rule="gold", stop="converged",   # rule, stop: recorded only
-             gpu_turns=a.get("gpu_turns", "1") == "1")
-    if k["k0"] != "ab":
-        raise UserError(f"--k0 {k['k0']}: only ab (starting K between halves)")
+    a = rename_labels(a)
+    if a.get("starting_k", "between_halves") != "between_halves":
+        raise UserError(f"--starting_k {a['starting_k']}: only between_halves")
+    k = dict(k0="ab", every=int(a.get("dynamic_k_every", 5)), rule="gold", stop="converged",   # k0, rule, stop: recorded as
+             gpu_turns=a.get("gpu_turns", "1") == "1")                                      # before the labels were renamed
     if not (a.get("k_stop", "converged") == "converged" and "k_saturate" not in a):
         raise UserError("--k_stop count and --k_saturate were removed: Dynamic K stops only where the poses have converged")
     k["dynamic"] = "k" not in a and k["every"] > 0
@@ -196,7 +221,7 @@ def run_one_half(a, out, h, K0, k0rec, ks, log):
         kr.set_initial(K0, np.asarray(k0rec["j"]), np.asarray(k0rec["f"]), dict(k0rec["extra"]))
         if ks["gpu_turns"]:
             kr.turn = krm.GpuTurn(os.path.join(sync, "gpu.turn"), log=log)
-    log(f"[half {h}] {len(sel)} particles loaded in {time.time() - t0:.0f} s; passes (K {K0}"
+    log(f"[{half_label(h)}] {len(sel)} particles loaded in {time.time() - t0:.0f} s; passes (K {K0}"
         + (f", Dynamic K between halves every {ks['every']} accepted steps" if kr is not None else ", fixed")
         + ", code stream, weight volumes)")
     tf.HOST_FLOAT32 = True                                      # no float64 copy of the particles on the host
@@ -206,7 +231,7 @@ def run_one_half(a, out, h, K0, k0rec, ks, log):
     info = dict(n=int(len(sel)), seconds=round(time.time() - t0, 1), info=info)
     import resource
     info["peak_rss_gb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2 ** 20, 2)   # KiB on Linux
-    log(f"[half {h}] peak memory {info['peak_rss_gb']} GB ({len(sel)} particles, box {D})")
+    log(f"[{half_label(h)}] peak memory {info['peak_rss_gb']} GB ({len(sel)} particles, box {D})")
     if kr is not None:
         kr.finish(R, tau)                                       # this half's final poses, for the other half's remaining checks
         info.update(K_end=int(kr.K), k_ratchet=kr.state())
@@ -221,11 +246,11 @@ def child(a):
     out, h = a["o"], int(a["_child"])
     logf = open(os.path.join(out, f"run_half{h}.out"), "a")
     from sfsc_refine.utils import progress                     # <o>/progress.log, <o>/progress/half_<h>.json, README.md, figures
-    prog = progress.Tracker(out, run_dir=out, arm=f"half {h}", cap=int(a.get("cap", 3000)), stop_rel=FAST_VARIANT["stop_rel"])
+    prog = progress.Tracker(out, run_dir=out, arm=half_label(h), cap=int(a.get("cap", 3000)), stop_rel=FAST_VARIANT["stop_rel"])
 
     def log(*m):
         s = " ".join(str(x) for x in m)
-        s = s if s.startswith(f"[half {h}]") else f"[half {h}] " + s
+        s = s if s.startswith(f"[{half_label(h)}]") else f"[{half_label(h)}] " + s
         print(s, flush=True)
         logf.write(s + "\n"); logf.flush()
         prog.line(s)
@@ -246,7 +271,7 @@ def run_children(a, out, log):
         cmd = [sys.executable, "-m", "sfsc_refine.relion.external_job"] + sys.argv[1:] + ["--_child", str(h)]
         procs[h] = subprocess.Popen(cmd, stdout=open(os.path.join(out, f"stdout_half{h}.txt"), "w"), stderr=subprocess.STDOUT,
                                     start_new_session=True)     # its own process group: stopped as a group, nothing else touched
-        log(f"[parent] half {h}: process {procs[h].pid}")
+        log(f"[parent] {half_label(h)}: process {procs[h].pid}")
     rc = {}
     seen, said, looked = {}, 0.0, 0.0
     while len(rc) < 2:
@@ -265,15 +290,15 @@ def run_children(a, out, log):
         for h, p in procs.items():
             if h not in rc and p.poll() is not None:
                 rc[h] = p.returncode
-                log(f"[parent] half {h} ended, exit {rc[h]}")
+                log(f"[parent] {half_label(h)} ended, exit {rc[h]}")
                 if rc[h] != 0:
                     for g, q in procs.items():
                         if g not in rc and q.poll() is None:
-                            log(f"[parent] stopping half {g} (process group {q.pid}): half {h} failed")
+                            log(f"[parent] stopping {half_label(g)} (process group {q.pid}): {half_label(h)} failed")
                             os.killpg(q.pid, signal.SIGTERM)
         time.sleep(2)
     if any(v != 0 for v in rc.values()):
-        tails = "".join(f"\n--- half {h} (last lines of stdout_half{h}.txt) ---\n"
+        tails = "".join(f"\n--- {half_label(h)} (last lines of stdout_half{h}.txt) ---\n"
                         + "".join(open(os.path.join(out, f"stdout_half{h}.txt")).readlines()[-15:]) for h in (1, 2))
         raise RuntimeError(f"a half failed: exits {rc}{tails}")
 
@@ -295,7 +320,7 @@ def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
     a = args_of(sys.argv[1:])
-    if "_child" in a:
+    if "_child" in a:                         # the labels are renamed in settings(); the parent logs the notes
         return child(a)
     out = a["o"]
     os.makedirs(out, exist_ok=True)
@@ -311,6 +336,7 @@ def main():
     rec = dict(started=time.strftime("%F %T"), argv=sys.argv, cwd=os.getcwd())
     try:
         check_labels(a, log)                                    # a misspelt label stops the job (RELION_JOB_EXIT_FAILURE)
+        a = rename_labels(a, log)                               # old label names (--k0, --k_update) as the new ones
         from sfsc_refine.io import relion5 as rio
         ps = rio.Rel5Particles(a["in_parts"], project_dir=os.getcwd())
         is3d, pre = ps.is_3d_premultiplied()
@@ -346,7 +372,7 @@ def main():
         rec["halves"] = {}
         if ks["dynamic"]:
             if not (ks["k0"] == "ab" and "halves" not in a):
-                raise UserError("Dynamic K between halves needs both halves and K0 between halves (--k0 ab)")
+                raise UserError("Dynamic K between halves needs both halves and the starting K between halves")
             json.dump(dict(K0=int(K), j=[int(x) for x in j0], f=[float(x) for x in f0], extra=ex0),
                       open(os.path.join(out, "k0.json"), "w"), default=str)
             clear_stale_locks(out, log)

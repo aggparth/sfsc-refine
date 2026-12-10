@@ -5,12 +5,14 @@ Each half of a set is aligned from its start poses on the GPU (objective.gpu; --
 with the particles streamed through the GPU) by optimise.passes.passes: translation on, re-centred between passes, at most 3
 passes of at most --cap accepted steps each (3000; a run reaching it is flagged).
 K, the number of Fourier shells the objective uses, is measured by RELION between the halves (Dynamic K, k_selection.kratchet):
-the starting K from the FSC of half A against half B at the start poses, then again every --k-update accepted steps (5; 0 keeps
-the starting K) and wherever the optimiser stops; K only rises, and a rise at a stop continues the run on the new shells. The two
-halves exchange their poses through a sync folder, so half A and half B run as two processes at the same time (--halves=A and
---halves=B). --k0 chooses how the starting K is computed: rule (default), by the ratchet's own between-halves check at the start
-poses; ab, once from both halves' start poses (k_selection.kratchet.gold_k0), cached per set and start. --restart-best lets each
-pass continue from its best state (under test). --gpu-turns makes the two halves take turns on the GPU.
+the starting K from the FSC of half A against half B at the start poses, then again every --dynamic-k-every accepted steps (5; 0
+keeps the starting K) and wherever the optimiser stops; K only rises, and a rise at a stop continues the run on the new shells.
+The two halves exchange their poses through a sync folder, so half A and half B run as two processes at the same time
+(--halves=A and --halves=B). --starting-k chooses how the starting K is computed: rule (default), by Dynamic K's own
+between-halves check at the start poses; between-halves, once from both halves' start poses (k_selection.kratchet.gold_k0),
+cached per set and start. --restart-best lets each pass continue from its best state (under test). --gpu-turns makes the two
+halves take turns on the GPU. Old spellings still work, with a note: --start-from (now --start), --k0=ab
+(--starting-k=between-halves), --k-update (--dynamic-k-every).
 
 Data sets (SETS; each is a folder of the data setting with manifest.json, particle_<k>.mrc, one wedge mask and start_R.npy):
   ribosome_unaligned   500 original-orientation ribosomes, 61^3 at 5.24 A, one wedge; start: identity, zero shifts
@@ -26,23 +28,26 @@ final_tau.npy (relative to the particles as stored), particle_index.npy, start_R
 the invocation that ran the half: commit, command line, versions; provenance_resume<k>.json for each later invocation that ran
 the unfinished half again) and, for the sets started from
 a stored alignment, final_R_rel_aligned.npy = Q_i^T R_i, the pose relative to the pre-aligned particle (identity at the start;
-rotate(p_i, R_i) = rotate(a_i, Q_i^T R_i) in the pull convention). <folder> is "trans_<tag>".
+rotate(p_i, R_i) = rotate(a_i, Q_i^T R_i) in the pull convention). <folder> is "sfsc_<tag>" ("trans_<tag>" until 10 Dec 2026:
+a run that already has a trans_<tag> folder for the set keeps using it).
 
-Starts other than the set's own start poses (--start-from; start_tau.npy is saved):
-  eman2_rc:N      the poses of iteration N of EMAN2 re-centred, same half (<start run>/<set>/<half>/eman2_rc_work/poses_NN.npy,
+Starts (--start; direct, the set's own start poses, is the default; for the others start_tau.npy is saved):
+  global-search   the final poses of the global search with Dynamic K stored in the start run (stored:global_dk below)
+  eman2:N         the poses of iteration N of EMAN2 re-centred, same half (<start run>/<set>/<half>/eman2_rc_work/poses_NN.npy,
                   xf_NN.json), converted as pipelines.real_baselines.save_half converts EMAN2's final poses: R0_i = Q_i R_frame,i,
                   tau0 = EMAN2's shift (axes reversed, signs +) minus its mean (the scoring removes the mean too)
   relion:N|final  the poses of RELION iteration N (relion_work/run/run_itNNN_data.star; final: run_data.star) of the start run,
                   converted by relion_poses; RELION's halves (rlnRandomSubset) are the halves used here
-  stored:<method> the final poses of another method stored in the start run (<set>/<half>/<method>/final_R.npy, final_tau.npy)
+  stored:<method> the final poses of another method stored in the start run (<set>/<half>/<method>/final_R.npy, final_tau.npy;
+                  e.g. stored:global, the global search on 8 shells)
 The starting K is measured with the start shifts applied. Mean start shifts are removed (a common shift only moves the map).
 
     python -m sfsc_refine.pipelines.real_data --init [--scratch=DIR]                       (prints RUN=<the run folder>)
     python -m sfsc_refine.pipelines.real_data --resume=RUN --set=SET --halves=A|B --tag=NAME [--code=gpu|stream] [--data=DIR]
-                          [--cap=3000] [--start-from=SPEC [--start-run=RUN: where the start run is, default RUN]]
-                          [--k-update=5] [--k0=rule|ab] [--restart-best] [--gpu-turns]
+                          [--cap=3000] [--start=SPEC [--start-run=RUN: where the start run is, default RUN]]
+                          [--dynamic-k-every=5] [--starting-k=rule|between-halves] [--restart-best] [--gpu-turns]
                           [--n=N --scratch=DIR: smoke tests only] [--allow-dirty]
-Output: results/<date>/<run>/<set>/<half>/trans_<tag>/ per half as above.
+Output: results/<date>/<run>/<set>/<half>/sfsc_<tag>/ per half as above.
 """
 import contextlib
 import json
@@ -112,6 +117,28 @@ def relion_poses(star, Q, idx, sub):
     return np.einsum("nij,njk->nik", Q[np.asarray(idx)], np.array(R)), np.asarray(T, dtype=np.float64), px
 
 
+START_HELP = "direct, global-search, eman2:N, relion:N, relion:final or stored:METHOD"
+
+
+def old_start(v):
+    """--start-from=v (the option's name until 10 Dec 2026) as a --start value."""
+    return {"stored:global_dk": "global-search"}.get(v, "eman2:" + v.split(":", 1)[1] if v.startswith("eman2_rc:") else v)
+
+
+def start_spec(v):
+    """The internal start spec of --start=v (None: the set's own start poses). The spec is recorded (start_from) and names the
+    starting-K cache (k0ab_<spec>.json), as it did before the option was renamed."""
+    if v in (None, "direct"):
+        return None
+    if v == "global-search":
+        return "stored:global_dk"
+    if v.startswith("eman2:"):
+        return "eman2_rc:" + v.split(":", 1)[1]
+    if v.startswith(("relion:", "stored:")):
+        return v
+    raise UserError(f"--start={v}: {START_HELP}")
+
+
 def eman2_start(src, name, h, sel, Q, spec):
     """(R0, tau0, record entries) of one half from EMAN2 re-centred's poses of iteration N (spec 'eman2_rc:N') in run folder src
     (see the module docstring, 'Starts'); or from another method's stored final poses ('stored:<method>'), or from RELION's
@@ -142,7 +169,7 @@ def eman2_start(src, name, h, sel, Q, spec):
                                  start_shift_median_vox=float(np.median(np.linalg.norm(tau - m, axis=1))))
     tag, it = spec.split(":")
     if tag != "eman2_rc":
-        raise UserError(f"--start-from={spec}: eman2_rc:N, relion:N, relion:final or stored:METHOD")
+        raise UserError(f"--start: {START_HELP} (spec {spec})")
     it = int(it)
     full = np.asarray(json.load(open(naming.find_arm(src, name, h, tag) / "record.json"))["particle_index_within_cluster"])
     if not np.array_equal(full[:len(sel)], sel):
@@ -171,12 +198,23 @@ def run_half(Ph, mask, R0, d, cap, k_update, tau0=None):
                         f"(pipelines.real_data --code={'stream' if STREAM else 'gpu'})")
 
 
+def arm_folder(out, name, tag):
+    """The arm folder's name for --tag=tag: sfsc_<tag>, or trans_<tag> (the name until 10 Dec 2026) when run `out` already has
+    that folder for the set in either half and no sfsc_<tag>, so a finished half is skipped and an unfinished one resumes, and
+    both halves use the same name (their sync folder is named after it)."""
+    new, old = f"sfsc_{tag}", f"trans_{tag}"
+    have = lambda f: any(naming.arm_dir(out, name, h, f).exists() for h in ("A", "B"))
+    return old if have(old) and not have(new) else new
+
+
 def _options():
     from sfsc_refine.utils.cli import Options
     gone = "not in this package (removed: symmetry, soft poses, the pose prior, the shift switches, phase-null, step-scale, " \
            "transform, a given K, the count stop)"
-    return Options(values=("resume", "set", "halves", "tag", "code", "data", "cap", "start-from", "start-run", "k-update", "k0",
-                           "k-rule", "k-stop", "n", "scratch"),
+    return Options(values=("resume", "set", "halves", "tag", "code", "data", "cap", "start", "start-run", "dynamic-k-every",
+                           "starting-k", "k-rule", "k-stop", "n", "scratch"),
+                   renamed={"start-from": ("start", old_start), "k-update": ("dynamic-k-every", None),
+                            "k0": ("starting-k", {"ab": "between-halves"})},
                    flags=("init", "restart-best", "gpu-turns", "allow-dirty"),
                    removed={k: gone for k in ("method", "sym", "sym-axis", "sym-noise", "soft", "prior", "shift-shells",
                                               "freeze-shifts-after-pass", "phase-null", "seed", "step-scale", "transform", "K",
@@ -217,7 +255,6 @@ def main():
     want = args.get("halves", "A,B").split(",")
     cap = int(args.get("cap", CAP))
     n_half = int(args["n"]) if "n" in args else None
-    method = "trans"                                            # ours + shifts; the output folder is trans_<tag>
     code = args.get("code", "gpu")                              # gpu | stream
     if code == "stream":                                        # the GPU path with the streamed objective
         global STREAM
@@ -225,19 +262,20 @@ def main():
     if code != "gpu":
         raise UserError(f"--code={code}: gpu or stream (the CPU path was removed)")
     if "tag" not in args:
-        raise UserError("--tag=NAME is needed: the half's folder is trans_<NAME>")
-    folder = method + f"_{args['tag']}"
-    start = args.get("start-from")                              # ours from another method's poses (see eman2_start)
-    if start is not None and start.endswith(":chosen"):
-        raise UserError("--start-from=...:chosen was removed: give the iteration (eman2_rc:N, relion:N)")
+        raise UserError("--tag=NAME is needed: the half's folder is sfsc_<NAME>")
+    folder = arm_folder(out, name, args["tag"])
+    if args.get("start", "").endswith(":chosen"):
+        raise UserError("--start=...:chosen was removed: give the iteration (eman2:N, relion:N)")
+    start = start_spec(args.get("start"))                       # ours from another method's poses (see eman2_start)
     src = None if start is None else (out if "start-run" not in args else runs.RESULTS_HOME / args["start-run"])
     if not (args.get("k-rule", "gold") == "gold" and args.get("k-stop", "converged") == "converged"):
         raise UserError("K is measured between halves and stops when converged (--k-rule=gold, --k-stop=converged; "
                         "the other rules were removed)")
-    kr_args = dict(every=int(args.get("k-update", 5)), rule="gold", stop="converged",   # rule, stop: recorded (the only ones)
-                   k0=args.get("k0", "rule"))                   # rule: the ratchet's own between-halves check at the start poses;
-    if kr_args["k0"] not in ("rule", "ab"):                     # ab: kratchet.gold_k0 at both halves' starts, cached
-        raise UserError("--k0=rule|ab")
+    sk = args.get("starting-k", "rule")                         # rule: Dynamic K's own between-halves check at the start poses;
+    if sk not in ("rule", "between-halves"):                    # between-halves: kratchet.gold_k0 at both halves' starts, cached
+        raise UserError("--starting-k=rule|between-halves")
+    kr_args = dict(every=int(args.get("dynamic-k-every", 5)), rule="gold", stop="converged",   # rule, stop: recorded (the only
+                   k0={"rule": "rule", "between-halves": "ab"}[sk])                            # ones); k0 as recorded before
     if not (n_half is None or scratch is not None):
         raise UserError("--n is for smoke tests only")
     from sfsc_refine.utils import progress                     # progress.log, progress/<arm>.json, README.md and figures
@@ -269,7 +307,7 @@ def main():
                                    P.shape[-1], log=lambda m: print(m, flush=True))
                 if "--restart-best" in sys.argv:                # each pass continues from its best state
                     if kr_args["every"] <= 0:
-                        raise UserError("--restart-best needs --k-update > 0")
+                        raise UserError("--restart-best needs --dynamic-k-every > 0")
                     kr_.restart_best = True
                 if "--gpu-turns" in sys.argv:                   # the two halves of the pair take turns on the GPU
                     kr_.turn = krm.GpuTurn(out / name / f"kr_sync_{folder}" / "gpu.turn", log=lambda m: print(m, flush=True))

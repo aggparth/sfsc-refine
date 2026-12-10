@@ -1,4 +1,4 @@
-# CLAUDE.md: SFSC refine
+# CLAUDE.md: SFSC refiner (package sfsc-refine)
 
 Read this first. It tells a new Claude session what this project is, where it stands, what the student wants on this
 machine, and how the student wants you to work. Details are in README.md and docs/; this file points there.
