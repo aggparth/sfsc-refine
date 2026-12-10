@@ -110,3 +110,25 @@ def test_real_data_sets_follow_the_data_setting(tmp_path):
     assert len(sets) > 10
     wrong = {k: v for k, v in sets.items() if os.path.dirname(v) != str(tmp_path / "d")}
     assert not wrong, wrong
+
+
+class _Stop(Exception):
+    pass
+
+
+def test_baselines_take_the_data_folder(monkeypatch):
+    """--data reaches the loader in the baselines (it was read only by pipelines.real_data)."""
+    from sfsc_refine.pipelines import real_data as ra
+    from sfsc_refine.pipelines import real_baselines as rb
+    seen = []
+
+    def fake_load(name, data_root=None):
+        seen.append(data_root)
+        raise _Stop
+
+    monkeypatch.setattr(ra, "load", fake_load)
+    with pytest.raises(_Stop):
+        rb.frame("ribosome_unaligned", "/some/data")
+    assert seen == ["/some/data"]
+    assert ra.set_dir("ribosome_unaligned", "/d") == os.path.join("/d", os.path.basename(ra.SETS["ribosome_unaligned"]))
+    assert ra.set_dir("ribosome_unaligned") == ra.SETS["ribosome_unaligned"]

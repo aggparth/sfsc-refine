@@ -37,7 +37,7 @@ the EMAN2 and RELION helper modules are module settings, set here for the set be
             particles (for sets turned back by Q_i: R_i = Q_i R_frame,i and the same tau, so that the scoring builds the same
             map), final_R_rel_aligned.npy (R_frame: the pose relative to the stored frame), particle_index.npy, record.json
 
-    python -m sfsc_refine.pipelines.real_baselines --resume=RUN --set=SET --method=eman2|eman2_rc|relion [--halves=A,B (EMAN2)]
+    python -m sfsc_refine.pipelines.real_baselines --resume=RUN --set=SET [--data=DIR] --method=eman2|eman2_rc|relion [--halves=A,B (EMAN2)]
                               [--threads=24] [--mpi=3] [--max-iter=N] [--sym=SYM (eman2_rc)] [--start=FILE]
                               [--import-from=DIR] [--retries=3] [--relion-set=sym:O,particle_diameter:180,...] [--gpu=0]
                               [--n=N --iter=N --scratch=DIR: smoke tests] [--allow-dirty]
@@ -62,12 +62,12 @@ from sfsc_refine.fsc import wedge_average as fa                  # before any ou
 
 
 
-def frame(name):
+def frame(name, data_root=None):
     """(particles in their stored frame at the even box, Q (identity for the unaligned set), RELION mask per particle or None,
     the one wedge, apix, manifest)."""
     from sfsc_refine.pipelines import real_data as ra
     from sfsc_refine.data_prep import checks as rdc
-    P, mask, Q, man = ra.load(name)
+    P, mask, Q, man = ra.load(name, data_root)
     apix = float(man["apix"])
     if name in ("ribosome_unaligned", "ribosome_unaligned_flip2", "apoferritin_free") or name.startswith(("ribosome_1400_", "empiar11843_")):
         # (all in the tomogram's frame with one wedge, identity start; the *_flip2 sets have tomogram 2's inversion undone in
@@ -123,10 +123,10 @@ def save_half(hd, R_frame, tau, Q, idx, rec):
     oc.dump(hd / "record.json", rec)
 
 
-def run_eman2(name, out, halves, threads, iters, n_lim):
+def run_eman2(name, out, halves, threads, iters, n_lim, data_root=None):
     from sfsc_refine.pipelines import simulated_eman2 as fca
     from sfsc_refine.eman2 import commands as eb
-    F, Q, _, _, apix, man, N = frame(name)
+    F, Q, _, _, apix, man, N = frame(name, data_root)
     eb.TO_HDF = eb.TO_HDF.replace("Region(0, 0, 0, 90, 90, 90)", f"Region(0, 0, 0, {N}, {N}, {N})")
     assert f"{N}, {N}, {N}" in eb.TO_HDF
     for h, idx in fca.halves(len(F)).items():
@@ -337,11 +337,11 @@ def eman2_loop_recentred(Ph, d, threads, iters, log, settle, run, sym=None):
                    stop_reason=stop, recentred=True)
 
 
-def run_eman2_rc(name, out, halves, threads, iters, n_lim, sym=None):
+def run_eman2_rc(name, out, halves, threads, iters, n_lim, sym=None, data_root=None):
     """As run_eman2, with the re-centred loop; output <set>/<half>/eman2_rc[_<sym>]/, work <set>/<half>/eman2_rc[_<sym>]_work/."""
     from sfsc_refine.pipelines import simulated_eman2 as fca
     from sfsc_refine.eman2 import commands as eb
-    F, Q, _, _, apix, man, N = frame(name)
+    F, Q, _, _, apix, man, N = frame(name, data_root)
     eb.TO_HDF = eb.TO_HDF.replace("Region(0, 0, 0, 90, 90, 90)", f"Region(0, 0, 0, {N}, {N}, {N})")
     assert f"{N}, {N}, {N}" in eb.TO_HDF
     for h, idx in fca.halves(len(F)).items():
@@ -426,10 +426,10 @@ def relion_overrides(spec):
     return out
 
 
-def run_relion(name, out, mpi, threads, n_lim, iters, gpu=None, import_from=None, retries=3, overrides=None):
+def run_relion(name, out, mpi, threads, n_lim, iters, gpu=None, import_from=None, retries=3, overrides=None, data_root=None):
     from sfsc_refine.pipelines import simulated_eman2 as fca
     from sfsc_refine.relion import baseline as ral
-    F, Q, masks, wedge, apix, man, N = frame(name)
+    F, Q, masks, wedge, apix, man, N = frame(name, data_root)
     ral.N, ral.APIX = N, apix
     overrides = dict(overrides or {})
     dia = int(overrides.pop("--particle_diameter")) if "--particle_diameter" in overrides else round(0.9 * N * apix)
@@ -578,7 +578,7 @@ BASE_APIX = 6.0          # the voxel size the GroEL baseline runs were made at: 
                          # apix / BASE_APIX so that they keep the baseline's shells (3.2 and 4.8 at box 32)
 
 
-def run_relion_local(name, out, mpi, threads, n_lim, iters, prepare=False, imported=None, build=None):
+def run_relion_local(name, out, mpi, threads, n_lim, iters, prepare=False, imported=None, build=None, data_root=None):
     """RELION auto-refine with local searches from the stored poses and independent halves (a start score for the stored
     alignment). Particles, per-particle masks, the halves (rlnRandomSubset) and the start reference (the plain average of all
     particles at the stored poses) are those of run_relion: the particles are in the stored frame, where every stored pose is the
@@ -590,7 +590,7 @@ def run_relion_local(name, out, mpi, threads, n_lim, iters, prepare=False, impor
     pixel size. Output <set>/<half>/relion_local/, work <set>/relion_local_work/."""
     from sfsc_refine.pipelines import simulated_eman2 as fca
     from sfsc_refine.relion import baseline as ral
-    F, Q, masks, wedge, apix, man, N = frame(name)
+    F, Q, masks, wedge, apix, man, N = frame(name, data_root)
     ral.N, ral.APIX = N, apix
     dia = round(0.9 * N * apix)
     settings = list(ral.DEFAULTS)
@@ -693,7 +693,7 @@ def main():
     global START_MAP
     if "start" in args:                                         # --start=FILE (relative to the set folder or absolute)
         from sfsc_refine.pipelines import real_data as ra
-        START_MAP = args["start"] if os.path.isabs(args["start"]) else os.path.join(ra.SETS[name], args["start"])
+        START_MAP = args["start"] if os.path.isabs(args["start"]) else os.path.join(ra.set_dir(name, args.get("data")), args["start"])
         assert os.path.exists(START_MAP), START_MAP
     n_lim = int(args["n"]) if "n" in args else None
     assert (n_lim is None and "iter" not in args) or scratch is not None, "--n and --iter are for smoke tests only"
@@ -706,18 +706,19 @@ def main():
                 if "max-iter" in args:
                     args["iter"] = args["max-iter"]
                 if method == "eman2":
-                    run_eman2(name, out, args.get("halves", "A,B").split(","), int(args.get("threads", 24)), int(args.get("iter", 20)), n_lim)
+                    run_eman2(name, out, args.get("halves", "A,B").split(","), int(args.get("threads", 24)), int(args.get("iter", 20)), n_lim,
+                              data_root=args.get("data"))
                 else:
                     run_eman2_rc(name, out, args.get("halves", "A,B").split(","), int(args.get("threads", 24)), int(args.get("iter", 20)), n_lim,
-                                 sym=args.get("sym"))
+                                 sym=args.get("sym"), data_root=args.get("data"))
             elif method == "relion_local":
                 run_relion_local(name, out, int(args.get("mpi", 3)), int(args.get("threads", 4)), n_lim,
                                  int(args["iter"]) if "iter" in args else None, prepare="--prepare-only" in sys.argv,
-                                 imported=args.get("imported-from"), build=args.get("relion-build"))
+                                 imported=args.get("imported-from"), build=args.get("relion-build"), data_root=args.get("data"))
             else:
                 run_relion(name, out, int(args.get("mpi", 3)), int(args.get("threads", 8)), n_lim, int(args["iter"]) if "iter" in args else None,
                            args.get("gpu"), import_from=args.get("import-from"), retries=int(args.get("retries", 3)),
-                           overrides=relion_overrides(args.get("relion-set")))
+                           overrides=relion_overrides(args.get("relion-set")), data_root=args.get("data"))
     print(f"output -> {out}")
 
 

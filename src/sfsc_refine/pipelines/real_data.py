@@ -96,13 +96,18 @@ FAST_VARIANT = dict(grad_fields="rotated", step_rule="grow", stop_rel=1e-6)   # 
 CAP = 3000
 
 
+def set_dir(name, data_root=None):
+    """The folder of real data set `name`: under the data setting, or under `data_root` (--data) when given."""
+    return SETS[name] if data_root is None else os.path.join(data_root, os.path.basename(SETS[name]))
+
+
 def load(name, data_root=None):
     """Particles, the set's one wedge mask (the manifest's file), start poses, manifest. The wedge's half angle (manifest,
     60 deg if absent: the ribosome) is set in geometry.wedge_masks for this process, so the objective's analytic masks match the
     file."""
     from sfsc_refine.geometry import wedge_masks as mm
     from sfsc_refine.io.mrc import READ_mrc
-    d = SETS[name] if data_root is None else os.path.join(data_root, os.path.basename(SETS[name]))
+    d = set_dir(name, data_root)
     man = json.load(open(os.path.join(d, "manifest.json")))
     P = np.stack([READ_mrc(os.path.join(d, f"particle_{k}.mrc")) for k in man["particles"]]).astype(np.float32)
     mask = READ_mrc(os.path.normpath(os.path.join(d, man["mask"])))

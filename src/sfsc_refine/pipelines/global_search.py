@@ -41,7 +41,7 @@ files in <unit>/<tag>_kwork/.
 
     python -m sfsc_refine.pipelines.global_search --selftest [--n=32 --D=33 --noise=1.0]   (synthetic check, writes nothing)
     python -m sfsc_refine.pipelines.global_search --selftest-dk [--n=64 --D=33 --noise=1.0]   (the same for the Dynamic K mode)
-    python -m sfsc_refine.pipelines.global_search --resume=RUN --set=SET [--halves=A,B]
+    python -m sfsc_refine.pipelines.global_search --resume=RUN --set=SET [--data=DIR] [--halves=A,B]
                               [--K=8 --margin=3 --max-shift=6 --tag=global]
     python -m sfsc_refine.pipelines.global_search --resume=RUN --dataset=cone40_loc10 --clusters=0,1 [...]   (simulated sets)
     python -m sfsc_refine.pipelines.global_search --mode=dk [--schedule=default|short] [--relion-work=RUN (simulated sets)] [...]
@@ -484,7 +484,7 @@ def main():
         units = [(f"c{int(c)}", (lambda c=int(c): fca.load_cluster(c, dataset=name)[:2])) for c in args.get("clusters", "0,1,2,3,4").split(",")]
     else:
         name = args["set"]
-        units = [(name, (lambda: ra.load(name)[:2]))]
+        units = [(name, (lambda: ra.load(name, args.get("data"))[:2]))]
     if args.get("mode", "fixed") == "dk":                   # Dynamic K mode (same score, K by Dynamic K between halves)
         return main_dk(args, units, name, out, logs, fca, ra, oc, runs, B, contextlib, n_max)
     with open(logs / f"global-search_{name}_{args.get('halves', 'A,B').replace(',', '-')}.log", "a", encoding="utf-8") as lf:
@@ -534,7 +534,7 @@ def main_dk(args, units, name, out, logs, fca, ra, oc, runs, B, contextlib, n_ma
                     P, mask = loader()
                     rw, Q = runs.RESULTS_HOME / args["relion-work"] / unit / "relion_average", None
                 else:
-                    P, mask, Q, _man = ra.load(name)
+                    P, mask, Q, _man = ra.load(name, args.get("data"))
                     rw = out / name / "relion_work"
                 halves = fca.halves(len(P))
                 if n_max is not None:
