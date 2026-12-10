@@ -30,8 +30,6 @@ by its pose (fsc.wedge_average, through k_selection.cutoff.k_of), so the aligned
 Output: <data>/ribosome_unaligned_bin2/ and <data>/ribosome_aligned_bin2/ (particle_<num>.mrc, start_R.npy, manifest.json),
         <data>/ribosome_bin2_wedge_mask_61.mrc; a run folder ribosome-prep (provenance, checks, ribosome_prep.json)
         (<data> is config.get("data")).
-
-Was: ribosome_prep.py.
 """
 import json
 import os

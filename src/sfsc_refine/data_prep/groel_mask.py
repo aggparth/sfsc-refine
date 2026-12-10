@@ -31,8 +31,6 @@ Output: a run folder groel-mask-fit: groel_mask_fit.json, fitted_Q.npy, stored_m
 fig-groel-mask-fit.png/pdf/json (data_prep.groel reads the two .npy files).
 
     python -m sfsc_refine.data_prep.groel_mask
-
-Was: groel_mask_fit.py.
 """
 import json
 import os

@@ -10,8 +10,6 @@ style.
 Colours follow the entity across all figures (categorical slots in fixed order, light surface): new optimiser blue, analytical
 orange, R_Adam aqua, analytical (fixed) yellow; datasets 10-degree blue, 40-degree orange. Two of the colours sit below 3:1
 contrast on the surface, so every figure has a legend or direct labels and its data file.
-
-Was: run_figures.py.
 """
 import json
 import os

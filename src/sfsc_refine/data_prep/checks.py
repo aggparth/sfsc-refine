@@ -31,8 +31,6 @@ lowpass, res_at, shells, ft and the input paths RIBO_P, RIBO_M, ORIG, GROEL_P, G
     python -m sfsc_refine.data_prep.checks
 Output: a run folder real-data-check: real_data_check.json, average_<set>.mrc, fig-real-data-check.png/pdf/json
 (the figure's slices are low-pass filtered at each set's FSC 0.143 resolution, the originals at the ribosome's).
-
-Was: real_data_check.py.
 """
 import json
 import os

@@ -49,8 +49,6 @@ Mask       one per unit, the same for every method. Real: the mean of all method
       must equal the earlier run's). The earlier run's relion_score_summary.json holds each unit's arms with their sphere FSC.
       auto = per unit, the newest run of the profile whose summary has the unit's 'relion'.
 Output: results/<date>/Run_relion-score_<stamp>/  <unit>/stars/, maps/, pp/; poses.json, check<N>.json
-
-Was: relion_score.py.
 """
 import json
 import os

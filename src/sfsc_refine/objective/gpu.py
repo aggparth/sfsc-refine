@@ -81,8 +81,6 @@ Update (`run`)
   Each accepted step writes algorithm_logs.json in outdir with J, the poses, the mean step, and the diagnostics: the gauge share
   of the raw gradient |sum g| / sum |g|, the common part of the step before and after projection, and J over shells 1-K and
   over the shells above K (J_above_K) separately.
-
-Was: sfsc_gpu.py.
 """
 import json
 import math

@@ -44,8 +44,6 @@ Evaluation-level (need re-evaluating the volumes):
           start_frac * D/2, then a raised-cosine fall; applied to every particle after rotation, before the FFT.
 Summation-level (applied afterwards to the stored per-shell zeta_r):
   shells  which r are summed, e.g. range(1, 46) to exclude DC.
-
-Was: objective_checks.py.
 """
 import hashlib
 import json

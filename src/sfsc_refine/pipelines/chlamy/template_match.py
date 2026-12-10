@@ -22,8 +22,6 @@ pytom_tm 0.14.1 (io.parse_relion5_star_data) ignores the folder in rlnTomoTiltSe
 from a tilt selection under Tomograms/jobNNN/TiltSelection/<selection>/tilt_series/, so pytom would not find them there.
 tm_input() copies the tomograms star and every tilt-series star, unchanged, into <project>/TemplateMatching/relion5_input/
 (+ tilt_series/) and pytom is given that copy. pytom itself is not changed.
-
-Was: tools/chlamy_template_match.py.
 """
 import os
 import shutil

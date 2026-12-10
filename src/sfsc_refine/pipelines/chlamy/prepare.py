@@ -12,8 +12,6 @@ the same angle; every file has its manifest size (manifest_sizes.json). The proj
 a FAT file system).
 
     python -m sfsc_refine.pipelines.chlamy.prepare --project=PROJECT
-
-Was: tools/chlamy_prepare.py.
 """
 import json
 import os

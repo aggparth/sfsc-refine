@@ -21,8 +21,6 @@ fsc.halfmap.shift_volume, out(x) = vol(x - s). A particle with pose R and shift 
 frame, so the odd half's map built with the poses (R H, H^T tau' + s), tau' = tau_odd - mean tau_odd, equals
 shift_volume(rotate_volume(odd, H), s): this is how a registration is applied to the odd half's poses. Also
 rotate_volume(shift_volume(mov, H s), H) = shift_volume(rotate_volume(mov, H), s).
-
-Was: march_driver_trans.py.
 """
 
 import numpy as np

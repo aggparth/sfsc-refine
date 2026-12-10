@@ -9,8 +9,6 @@ of every external program and library involved, the GPU and driver, the host, th
 `require_clean_tree` refuses to continue from a dirty working tree unless told otherwise.
 
     python -m sfsc_refine.utils.provenance      # print the record for the current state as JSON
-
-Was: provenance.py.
 """
 import json
 import os

@@ -13,8 +13,6 @@ Contents (gold-standard halves)
   lowpass(vol, shell, edge)        raised-cosine low-pass filter
   register_rotation(ref, mov, ...) rotation H maximising the correlation of mov(H x) with ref(x); used to put an independently
                                    aligned half in the other half's frame
-
-Was: freq_marching/freq_marching_utils.py.
 """
 from __future__ import annotations
 

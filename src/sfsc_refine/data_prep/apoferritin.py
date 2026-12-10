@@ -31,8 +31,6 @@ power spectrum, the centring of the plain average, the protein sign, the start h
 Output: <data>/apoferritin_free_bin2/ (particle_<tag>.mrc, start_R.npy, manifest.json), <data>/apoferritin_bin2_wedge_mask_49.mrc,
 a working folder <data>/apoferritin_work, and a run folder apoferritin-prep (commands.log, apoferritin_prep.json,
 fig-apoferritin-prep).
-
-Was: apoferritin_prep.py.
 """
 import json
 import math

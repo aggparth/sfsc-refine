@@ -25,8 +25,6 @@ Provided:
   shift_volume(vol, s), best_shift(ref, vol, mask)   sub-voxel shift by a Fourier phase ramp, and the shift maximising the masked
                                                 correlation; with the rotation search of fsc.volume these form the rigid
                                                 (rotation + shift) alignment used by fsc.register
-
-Was: halfmap_score.py.
 """
 import os
 import sys

@@ -25,8 +25,6 @@ to a map. In the gold-standard score (relion.score) half B is registered onto ha
 applied to B of every average, and the FSC of A and the moved B is taken inside the soft sphere (fsc.halfmap.fsc_curve); the resolution is read
 at the first 0.143 crossing. For the score against a reference, the full map (A + moved B) is registered onto a reference map on
 the sum maps and the transform is applied to every average.
-
-Was: real_score.py.
 """
 
 import numpy as np

@@ -6,8 +6,6 @@
   skew_symmetric(w)                 rotation vectors (N, 3) -> skew-symmetric matrices (N, 3, 3)
 `optimise.so3` defines the same two maps (skew_symmetric, so3_exp_map); the optimisers import so3_exp_map from there and
 so3_parallel_transport from here.
-
-Was: optimization_utils.py.
 """
 import cupy as cp
 

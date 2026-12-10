@@ -17,8 +17,6 @@ numbering of the 1400-particle set).
                                                   [--dst=ribosome_aligned_bin2_flip2] [--labels=list|scores]
 Output: <data>/<dst>/ particle_<n>.mrc, start_R.npy, manifest.json; and a record in a run folder ribosome-flip-prep.
 (<data> is config.get("data").)
-
-Was: ribosome_flip_prep.py.
 """
 import json
 import os

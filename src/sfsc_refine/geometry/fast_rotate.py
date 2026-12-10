@@ -8,8 +8,6 @@ depends only on its own point and the coefficients, so map_coordinates on consec
 
 Use: with fast_rotate.patched(fm): ... -- inside the block, fm.rotate_volume is this function (so register_rotation and
 every other caller in fsc.volume and fsc.register use it); afterwards the original function is back.
-
-Was: fast_rotate.py.
 """
 import contextlib
 from concurrent.futures import ThreadPoolExecutor

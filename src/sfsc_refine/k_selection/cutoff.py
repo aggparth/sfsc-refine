@@ -8,8 +8,6 @@ shell if it never falls), never below K_MIN = 5. It needs no true poses.
   k_of(P, mask, R)       (K, FSC curve) for particles P (n, D, D, D), the wedge mask and poses R (n, 3, 3); the even and odd
                          subsets are the particles at positions 0, 2, ... and 1, 3, ...; the FSC uses the soft sphere of
                          `fsc.halfmap`
-
-Was: c1b_cutoff_datadriven.py.
 """
 
 import numpy as np

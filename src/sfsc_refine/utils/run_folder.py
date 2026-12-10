@@ -13,8 +13,6 @@ accepted or rejected steps consumes a different number of draws, so the shell se
 are unrelated after it. One seed therefore cannot separate a setting's effect from trajectory luck (in the research record,
 pose recovery ranged from 1.2% to 38.4% across seeds at identical settings); settings are compared over several seeds, as a
 distribution.
-
-Was: benchmark.py.
 """
 import subprocess
 import hashlib

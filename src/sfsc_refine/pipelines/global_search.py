@@ -46,8 +46,6 @@ files in <unit>/<tag>_kwork/.
     python -m sfsc_refine.pipelines.global_search --resume=RUN --dataset=cone40_loc10 --clusters=0,1 [...]   (simulated sets)
     python -m sfsc_refine.pipelines.global_search --mode=dk [--schedule=default|short] [--relion-work=RUN (simulated sets)] [...]
     [--n=N: the first N particles of each half; --scratch=DIR: outputs under DIR, not in RUN (timing smoke tests)]
-
-Was: global_search.py.
 """
 import json
 from pathlib import Path

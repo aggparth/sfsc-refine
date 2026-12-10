@@ -7,8 +7,6 @@ rotation robustly between two runs' rotations of the same particles, and `angle`
 
 Conventions: rotations are (n, 3, 3) arrays; `so3` projects a matrix to the nearest rotation (singular value decomposition with
 the determinant fixed to +1).
-
-Was: tools/nested_pose_check.py.
 """
 
 import numpy as np

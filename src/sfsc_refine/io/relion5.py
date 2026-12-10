@@ -22,8 +22,6 @@ grid (s, s, s), index s/2 = zero frequency, to be sampled at c R xi with c = s /
     ps = Rel5Particles(path)                                     # optics / particles access, poses, halves, files
     R, tau = ps.poses()                                          # ours (R_frame, tau in voxels of our odd box)
     ps.write(path_out, R, tau)                                   # the same star with the six pose columns replaced
-
-Was: tools/relion5_io.py.
 """
 import os
 

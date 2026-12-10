@@ -11,8 +11,6 @@ analytic description and the size and modification time of each file.
 
 A changed or substituted file is detected by its md5. This matters because a different simulation realisation, or a
 transposed copy of the wedge mask, is not visible from file names or summary statistics.
-
-Was: data_manifest.py.
 """
 import hashlib
 import json

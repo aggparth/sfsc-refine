@@ -24,8 +24,6 @@ Input: the GroEL folder under the setting `source_data` (read only); output unde
     python -m sfsc_refine.data_prep.groel --fit-run=<the run folder sfsc-prep-groel-mask wrote>
 Output: <data>/groel_label<0|1>_prep/ (particle_<num>.mrc, start_R.npy, manifest.json), <data>/groel_wedge_mask_32_66deg.mrc;
         a run folder groel-prep (provenance, groel_prep.json); <data> is config.get("data").
-
-Was: groel_prep.py.
 """
 import json
 import os

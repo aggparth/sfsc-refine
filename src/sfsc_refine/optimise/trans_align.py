@@ -12,8 +12,6 @@
 
 The multi-pass loop that re-centres the particles between runs is `optimise.passes.passes`. A raw shift d = R tau undoes a
 reference-frame shift tau.
-
-Was: trans_align.py.
 """
 
 import numpy as np

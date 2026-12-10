@@ -5,8 +5,6 @@ clockwise rotation; axes numbered from 0). `rotation_matrix_zyz(ang)` composes (
 returns the transpose (the original MATLAB tformarray uses right matrix multiplication). `rotateTomominer(v, ...)` rotates a volume
 by an angle triple or a matrix `rm` about its centre (c1, c2 default to (shape - 1) / 2; `loc_r` shifts one centre), by order-1
 affine interpolation with zero fill by default: output(o) = input(rm (o - c2) + c1).
-
-Was: rotation_util.py.
 """
 import numpy as N
 import scipy.ndimage as SN

@@ -13,8 +13,6 @@ does not relaunch RELION when run/run_data.star exists). Works for any set `pipe
 
 --start is a file relative to the set's folder or an absolute path; --relion-set overrides RELION flags of
 `relion.baseline.DEFAULTS`.
-
-Was: relion_prepare.py.
 """
 import hashlib
 import sys

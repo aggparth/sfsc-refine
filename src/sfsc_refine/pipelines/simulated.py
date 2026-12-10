@@ -36,8 +36,6 @@ Nothing here uses the true poses.
                                        --relion-work=RUN [--k-update=5] [--code=gpu|stream] [--gpu-turns]
                                        [--restart-best]
 Output: results/<date>/<run>/  (the layout of pipelines.simulated_eman2)
-
-Was: five_cluster_from_start.py.
 """
 import contextlib
 import json

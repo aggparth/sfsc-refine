@@ -1,8 +1,6 @@
 """Particle preprocessing helpers.
 
 `z_score_normalize(array)` returns (array - mean) / std. The module also re-exports everything from `sfsc_refine.io.mrc`.
-
-Was: particle_util.py.
 """
 import numpy as np
 from sfsc_refine.io.mrc import *

@@ -27,8 +27,6 @@ Optional labels: --cap (accepted-step ceiling per pass, 3000) --max_passes (3) -
 (2D)^3 float64 = 195 MB at D = 145; measured: --sbatch 40 > 11 GB, --sbatch 10 --gbatch 8 ~9.2 GB at D = 145)
 --k0 (ab; ab) --k_update (accepted steps between K checks, 5; 0 = K0 fixed) --gpu_turns (1 | 0; 1) --ram_margin (GB left free, 26)
 --k (fixed K instead) --halves (1,2 or one of them, for tests; only without Dynamic K).
-
-Was: tools/ours_external.py.
 """
 import json
 import os

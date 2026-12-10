@@ -51,8 +51,6 @@ first failure. Chain files are named chain_<prefix or main>_<first step>.sh / .o
     python -m sfsc_refine.pipelines.chlamy.relion_steps --steps=class1_T0.5,class1_T2,class1_T4
 --prefix=test_tomo24 --iter=1 --refine_iter_max=2 gives a test on one tomogram; --ref_class=<k> --threshold=X uses class k's
 map with a given threshold.
-
-Was: tools/chlamy_relion_steps.py.
 """
 import os
 import subprocess

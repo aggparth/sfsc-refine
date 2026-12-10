@@ -16,8 +16,6 @@ relion5py_bin setting, with PYTHONNOUSERSITE=1 so that packages in the user site
 --project: the local RELION project folder (the chlamy_project setting).
 --from: the input of the first stage run (default Import/job001/tilt_series.star), to resume after a stage that succeeded.
 --dry: the same job creation in a scratch copy of the pipeline (nothing runs; checks templates, inputs and output names).
-
-Was: tools/chlamy_pipeline.py.
 """
 import os
 import re

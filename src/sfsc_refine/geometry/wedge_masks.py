@@ -22,8 +22,6 @@ F(R xi), so its mask is W(R xi).
 
 `WedgeMasks(D, soft_halfwidth)` computes the 'ana' and 'soft' masks on the GPU (`weights` for one pose, `for_poses` for many,
 which also serves 'cur' from the file mask); HALF_ANGLE_DEG and R_MAX are the wedge half-angle and the radius limit above.
-
-Was: mask_models.py.
 """
 import math
 import os

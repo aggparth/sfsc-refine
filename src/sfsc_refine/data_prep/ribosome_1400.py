@@ -18,8 +18,6 @@ Output: <data>/ribosome_1400_bin2/ (all 1400 binned, manifest with the permutati
 manifest.json); a run folder ribosome-1400-prep with prep.json. <data> is config.get("data").
 
     python -m sfsc_refine.data_prep.ribosome_1400 [--n=N --scratch=DIR]
-
-Was: ribosome_1400_prep.py.
 """
 import json
 import os

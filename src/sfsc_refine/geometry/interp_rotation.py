@@ -24,8 +24,6 @@ otherwise ring through the Fourier oversampling. When used, it is applied to eve
 
 The wedge mask is rotated as in objective.shell_sfsc.rotate_mask (order 1, min-max normalise, threshold 0.5) in every arm: it is
 binary, and holding its handling fixed isolates the particle interpolation.
-
-Was: interp_rotation.py.
 """
 from concurrent.futures import ThreadPoolExecutor
 

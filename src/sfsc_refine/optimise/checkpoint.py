@@ -7,8 +7,6 @@
                                      checkpoint of another run in a reused folder is never resumed)
 The fingerprint is a short string built by the caller from what identifies the run (particle count, shells, settings).
 Lists of floats (J histories) are stored as arrays and returned as lists.
-
-Was: ckpt.py.
 """
 import os
 

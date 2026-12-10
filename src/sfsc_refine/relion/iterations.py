@@ -24,8 +24,6 @@ finest 0.143 crossing among those where both halves' poses are within 20 deg med
 iteration. If no iteration qualifies, each half uses its own first iteration within 20 deg. The run writes iter_fsc.json in a
 run folder `Run_five-cluster-iter-fsc_<stamp>` with its checks (the pick at the final poses reproduces the final scoring's
 FSC 0.143 crossing to 0.01 shell where the shift convention is the fixed one); `newest_choice` reads it back.
-
-Was: five_cluster_iter_fsc.py.
 """
 import json
 import os

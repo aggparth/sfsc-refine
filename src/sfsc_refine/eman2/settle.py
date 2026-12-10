@@ -9,8 +9,6 @@ the disagreement between two pose sets is measured after removing their mean rel
   deviation_deg(C, G) angle in degrees of each C_i relative to a rotation G: arccos((trace(C_i G^T) - 1) / 2)
   deviations(Ra, Rb)  angle of each Ra_i^T Rb_i from the mean of those products; invariant to a global rotation applied to
                       either pose set
-
-Was: compare_10deg_eman2.py.
 """
 
 import numpy as np

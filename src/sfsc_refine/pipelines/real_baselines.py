@@ -44,8 +44,6 @@ the EMAN2 and RELION helper modules are module settings, set here for the set be
     python -m sfsc_refine.pipelines.real_baselines --resume=RUN --set=groel_label<0|1> --method=relion_local
                               --prepare-only | --imported-from=WHERE [--relion-build=TEXT] [--mpi=3] [--threads=4]
 Output: in the pipelines.real_data run folder RUN.
-
-Was: real_baselines.py.
 """
 import contextlib
 import json

@@ -3,8 +3,6 @@
   skew_symmetric(w)   rotation vectors (N, 3) -> skew-symmetric matrices (N, 3, 3)
   so3_exp_map(w)      Rodrigues' formula R = I + sin(theta) K + (1 - cos(theta)) K^2 with theta = |w| and K the skew-symmetric
                       matrix of w / theta; for theta < 1e-7 the first-order form R = I + [w]x is used. (N, 3) -> (N, 3, 3)
-
-Was: lie_algebra_utils.py.
 """
 import cupy as cp
 

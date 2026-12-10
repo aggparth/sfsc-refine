@@ -7,8 +7,6 @@ stores only the dimensions and the mode.
 The header is 56 native-endian 4-byte integers (dimensions in the first three, the mode in the fourth) followed by 10 text lines
 of 80 characters, then the extended header (NSYMBT bytes, skipped). Supported modes: 0 (8-bit signed), 1 (16-bit signed),
 2 (32-bit float), 6 (16-bit unsigned).
-
-Was: read_write_mrc.py.
 """
 import numpy as np
 import struct

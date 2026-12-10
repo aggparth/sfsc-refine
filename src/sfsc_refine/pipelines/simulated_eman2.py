@@ -39,8 +39,6 @@ skipped, so a run can be resumed. Wall times are measured on a shared machine.
     python -m sfsc_refine.pipelines.simulated_eman2 --methods=eman2 [--clusters=0,1,2,3,4] [--threads=16]
     smoke tests: --scratch=DIR [--n=20] [--eman2-iters=1]
 Output: results/<date>/<run>/   c<cluster>/<half>/eman2/ ; align.json ; align.md
-
-Was: five_cluster_align.py.
 """
 import contextlib
 import json

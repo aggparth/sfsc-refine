@@ -21,8 +21,6 @@ with no ground-truth angles, the pose-recovery check available for the simulated
 Provided: `DatasetSpec` with `SimulatedSpec` and `GroELSpec` (loading and ground-truth angles), `SPECS`, `get`,
 `truth_map` (the true map as the particles see it), and the data folders
 `DATA_ROOT`, `PROJECT_DATA` and `WEDGE_MASK`. Running the module prints a one-line description of every spec.
-
-Was: dataset_specs.py.
 """
 import json
 import os

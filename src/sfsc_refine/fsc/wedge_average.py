@@ -15,8 +15,6 @@ import, so import it before any log tee.
 A half-map FSC from one joint alignment of all particles (even-indexed against odd-indexed particles under the same run's poses)
 is NOT gold-standard: noise fitted by the optimiser is common to both halves and inflates the curve. Gold-standard scores use
 halves aligned independently (`relion.score`, `fsc.averages`).
-
-Was: fsc_analysis.py.
 """
 import os
 import sys

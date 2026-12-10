@@ -48,8 +48,6 @@ converts as usual. --relion-build=TEXT names the RELION that ran (provenance and
         [--gpu=none|0] [--resume=RUN] [--scratch=DIR] [--n=N (smoke tests: first N per half)] [--iter=N]
         [--prepare-only | --imported-from=WHERE] [--relion-build=TEXT]
 Output: results/<date>/Run_relion-align_<stamp>/
-
-Was: relion_align.py.
 """
 import os
 import subprocess

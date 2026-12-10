@@ -43,8 +43,6 @@ The starting K is measured with the start shifts applied. Mean start shifts are 
                           [--k-update=5] [--k0=rule|ab] [--restart-best] [--gpu-turns]
                           [--n=N --scratch=DIR: smoke tests only] [--allow-dirty]
 Output: results/<date>/<run>/<set>/<half>/trans_<tag>/ per half as above.
-
-Was: real_align.py.
 """
 import contextlib
 import json

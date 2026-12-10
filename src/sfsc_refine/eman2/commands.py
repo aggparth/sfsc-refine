@@ -21,8 +21,6 @@ Contents:
   READ_PARMS   EMAN2 script: converts an e2spt_align parameter file to JSON (rotation R, translation t, score per particle)
   eman(args, cwd, log)   runs EMAN2's python with args, appends the output to log, raises on a non-zero exit
   poses_from(xf_json, n) our-convention rotations (n, 3, 3) and translations (n, 3) from the JSON written by READ_PARMS
-
-Was: s62_eman2_baseline.py.
 """
 import json
 import os
