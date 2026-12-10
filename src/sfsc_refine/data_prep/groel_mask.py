@@ -40,6 +40,7 @@ import numpy as np
 
 from sfsc_refine import config
 from sfsc_refine.data_prep import checks as rdc
+from sfsc_refine.utils.errors import program
 
 G_DIR = os.path.join(config.get("source_data"), "GroEL")
 ALPHA = 66.0
@@ -86,6 +87,7 @@ from sfsc_refine.utils.cli import Options                       # noqa: E402
 OPTIONS = Options(prog="sfsc-prep-groel-mask")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop

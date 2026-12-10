@@ -19,6 +19,7 @@ import re
 import shutil
 import sys
 from sfsc_refine import config
+from sfsc_refine.utils.errors import UserError, program
 
 RAW = os.path.join(config.get("data"), "raw_empiar11830")
 GAIN1 = {"06042022_BrnoKrios_Arctis_grid5_Position_12": "tomo50", "02122021_BrnoKrios_Arctis_lam2_pos2": "tomo37",
@@ -34,6 +35,7 @@ OPTIONS = Options(values=("project",),
                   prog="sfsc-chlamy-prepare")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -49,19 +51,23 @@ def main():
         for f in sorted(os.listdir(fdir)):
             if f.endswith("_EER.eer"):
                 rel = f"{entry}/frames/{f}"
-                assert os.path.getsize(os.path.join(fdir, f)) == sizes[rel], f"incomplete: {rel}"
+                if os.path.getsize(os.path.join(fdir, f)) != sizes[rel]:
+                    raise UserError(f"incomplete: {rel}")
                 ang = BR.search(f).group(1)
-                assert ang not in eers, f"two EER files with angle {ang} in {entry}"
+                if ang in eers:
+                    raise UserError(f"two EER files with angle {ang} in {entry}")
                 eers[ang] = os.path.join(fdir, f)
         mdocs = [f for f in os.listdir(os.path.join(RAW, entry)) if f.endswith(".mdoc")]
-        assert len(mdocs) == 1, (entry, mdocs)
+        if len(mdocs) != 1:
+            raise UserError(f"{entry}: expected one .mdoc file, found {mdocs}")
         lines = open(os.path.join(RAW, entry, mdocs[0])).read().splitlines(keepends=True)
         used, new = set(), []
         for ln in lines:
             m = re.match(r"(\s*SubFramePath\s*=\s*)(.+?)(\s*)$", ln)
             if m:
                 ang = BR.search(m.group(2)).group(1)
-                assert ang in eers, f"{entry}: mdoc angle {ang} has no EER file"
+                if ang not in eers:
+                    raise UserError(f"{entry}: mdoc angle {ang} has no EER file")
                 link = os.path.join(out, f"{name}[{ang}]_EER.eer")
                 if os.path.islink(link):
                     os.remove(link)
@@ -69,13 +75,15 @@ def main():
                 used.add(ang)
                 ln = f"{m.group(1)}{link}{m.group(3)}"
             new.append(ln)
-        assert used == set(eers), f"{entry}: EER angles not in the mdoc: {sorted(set(eers) - used)}"
+        if used != set(eers):
+            raise UserError(f"{entry}: EER angles not in the mdoc: {sorted(set(eers) - used)}")
         with open(os.path.join(out, f"{name}.mdoc"), "w") as f:
             f.writelines(new)
         man["entries"][entry] = dict(name=name, tilts=len(used), angles=sorted(used, key=float))
         print(f"{entry} -> {name}: {len(used)} tilts linked", flush=True)
     g = [f for f in os.listdir(os.path.join(RAW, "01122021", "gainref")) if f.endswith(".gain")]
-    assert len(g) == 1, g
+    if len(g) != 1:
+        raise UserError(f"expected one .gain file in 01122021/gainref, found {g}")
     shutil.copyfile(os.path.join(RAW, "01122021", "gainref", g[0]), os.path.join(out, "gainref1.gain"))
     man["gain"] = dict(source=g[0], copy="gainref1.gain")
     json.dump(man, open(os.path.join(out, "prepare_manifest.json"), "w"), indent=1)

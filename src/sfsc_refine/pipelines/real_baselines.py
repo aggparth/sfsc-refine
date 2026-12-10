@@ -57,6 +57,7 @@ from pathlib import Path
 
 from sfsc_refine import config
 from sfsc_refine.fsc import wedge_average as fa                  # before any output redirection: it reconfigures stdout on import
+from sfsc_refine.utils.errors import UserError, program
 
 
 
@@ -547,7 +548,9 @@ def run_relion(name, out, mpi, threads, n_lim, iters, gpu=None, import_from=None
         R, T = [], []
         for i in H[h]:
             r = got[int(i)]
-            assert int(r["rlnRandomSubset"]) == sub, (i, r["rlnRandomSubset"])
+            if int(r["rlnRandomSubset"]) != sub:
+                raise UserError(f"particle {i}: rlnRandomSubset {r['rlnRandomSubset']}, expected {sub}: "
+                                "the RELION run used another half split")
             Ri, ti = ral.ours_from_relion(*(float(r[k]) for k in ("rlnAngleRot", "rlnAngleTilt", "rlnAnglePsi",
                                                                  "rlnOriginXAngst", "rlnOriginYAngst", "rlnOriginZAngst")))
             R.append(Ri); T.append(ti)
@@ -661,7 +664,9 @@ def run_relion_local(name, out, mpi, threads, n_lim, iters, prepare=False, impor
         R, T = [], []
         for i in H[h]:
             r = got[int(i)]
-            assert int(r["rlnRandomSubset"]) == sub, (i, r["rlnRandomSubset"])
+            if int(r["rlnRandomSubset"]) != sub:
+                raise UserError(f"particle {i}: rlnRandomSubset {r['rlnRandomSubset']}, expected {sub}: "
+                                "the RELION run used another half split")
             Ri, ti = ral.ours_from_relion(*(float(r[k]) for k in ("rlnAngleRot", "rlnAngleTilt", "rlnAnglePsi",
                                                                  "rlnOriginXAngst", "rlnOriginYAngst", "rlnOriginZAngst")))
             R.append(Ri @ G.T); T.append(G @ ti)      # against the unturned start map (G_ANGLES)
@@ -687,6 +692,7 @@ OPTIONS = Options(values=("scratch", "resume", "set", "method", "start", "data",
                   prog="sfsc-baselines-real")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -706,15 +712,18 @@ def main():
     if "start" in args:                                         # --start=FILE (relative to the set folder or absolute)
         from sfsc_refine.pipelines import real_data as ra
         START_MAP = args["start"] if os.path.isabs(args["start"]) else os.path.join(ra.set_dir(name, args.get("data")), args["start"])
-        assert os.path.exists(START_MAP), START_MAP
+        if not os.path.exists(START_MAP):
+            raise UserError(f"start map missing: {START_MAP} (--start)")
     n_lim = int(args["n"]) if "n" in args else None
-    assert (n_lim is None and "iter" not in args) or scratch is not None, "--n and --iter are for smoke tests only"
+    if not ((n_lim is None and "iter" not in args) or scratch is not None):
+        raise UserError("--n and --iter are for smoke tests only")
     with open(logs / f"real-baselines_{method}_{name}.log", "a", encoding="utf-8") as lf:
         tee = B._Tee(lf, sys.__stdout__)
         with contextlib.redirect_stdout(tee), contextlib.redirect_stderr(tee):
             if method in ("eman2", "eman2_rc"):
                 # --max-iter=N: the iteration ceiling of a real run; --iter stays a smoke-test flag
-                assert not ("max-iter" in args and "iter" in args), "give --iter (smoke tests) or --max-iter, not both"
+                if "max-iter" in args and "iter" in args:
+                    raise UserError("give --iter (smoke tests) or --max-iter, not both")
                 if "max-iter" in args:
                     args["iter"] = args["max-iter"]
                 if method == "eman2":

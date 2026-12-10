@@ -20,6 +20,7 @@ import sys
 from sfsc_refine import config
 from sfsc_refine.io import datasets as dataset_specs
 from sfsc_refine.objective import shell_sfsc as oc
+from sfsc_refine.utils.errors import program
 
 OUT = str(config.REPO_ROOT / "docs" / "data_manifest.json")
 
@@ -65,6 +66,7 @@ OPTIONS = Options(flags=("check",),
                   prog="sfsc-data-manifest")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop

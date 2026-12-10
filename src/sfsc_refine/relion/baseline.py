@@ -56,6 +56,7 @@ import time
 
 import numpy as np
 from sfsc_refine import config
+from sfsc_refine.utils.errors import UserError, program
 
 N = 90
 APIX = 4.0
@@ -142,6 +143,7 @@ OPTIONS = Options(values=("scratch", "dataset", "start", "clusters", "n", "mpi",
                   prog="sfsc-relion-baseline")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -156,13 +158,15 @@ def main():
     scratch = args.get("scratch")
     dataset = args.get("dataset", "cone10")
     start = args.get("start", "average")
-    assert start in ("average", "truth"), start
+    if start not in ("average", "truth"):
+        raise UserError(f"--start={start}: average or truth")
     method = "relion" if start == "average" else "relion_truth"
     clusters = [int(x) for x in args.get("clusters", "0,1,2,3,4").split(",")]
     n_half = int(args["n"]) if "n" in args else None
     mpi, threads, gpu = int(args.get("mpi", 3)), args.get("threads", "8"), args.get("gpu", "none")     # CPU: see the docstring
     prepare, imported, build = "--prepare-only" in sys.argv, args.get("imported-from"), args.get("relion-build")
-    assert not (prepare and imported), "--prepare-only or --imported-from, not both"
+    if prepare and imported:
+        raise UserError("--prepare-only or --imported-from, not both")
     provenance.require_clean_tree("--allow-dirty" in sys.argv or scratch is not None)
     if "resume" in args:
         out = runs.RESULTS_HOME / args["resume"] if not os.path.isabs(args["resume"]) else __import__("pathlib").Path(args["resume"])
@@ -230,7 +234,9 @@ def main():
             R, T = [], []
             for i in H[h]:
                 r = got[int(i)]
-                assert int(r["rlnRandomSubset"]) == sub, (i, r["rlnRandomSubset"])
+                if int(r["rlnRandomSubset"]) != sub:
+                    raise UserError(f"particle {i}: rlnRandomSubset {r['rlnRandomSubset']}, expected {sub}: "
+                                    "the RELION run used another half split")
                 Ri, ti = ours_from_relion(*(float(r[k]) for k in ("rlnAngleRot", "rlnAngleTilt", "rlnAnglePsi",
                                                                   "rlnOriginXAngst", "rlnOriginYAngst", "rlnOriginZAngst")))
                 R.append(Ri)

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from sfsc_refine.utils.cli import Options
+from sfsc_refine.utils.errors import UserError
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src" / "sfsc_refine"
@@ -98,9 +99,9 @@ def test_external_job_labels():
     log = []
     ej.check_labels({"o": "x", "in_parts": "p", "j": "4", "k_update": "5", "pipeline_control": "y"}, log.append)
     assert log == ["[in] label --pipeline_control is not used by this job (ignored)"]
-    with pytest.raises(ValueError, match="did you mean --gpu_turns"):
+    with pytest.raises(UserError, match="did you mean --gpu_turns"):
         ej.check_labels({"gpu_turn": "1"}, log.append)
-    with pytest.raises(ValueError, match="k_saturate was removed"):
+    with pytest.raises(UserError, match="k_saturate was removed"):
         ej.check_labels({"k_saturate": "3"}, log.append)
 
 

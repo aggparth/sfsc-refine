@@ -54,6 +54,7 @@ import sys
 import time
 
 import numpy as np
+from sfsc_refine.utils.errors import UserError, program
 
 KMIN = 3
 SCHEDULE = tuple(("global", 15.0, None) for _ in range(6)) + (("local", 7.5, 22.5), ("local", 3.75, 11.25))   # 6 global rounds: the
@@ -464,6 +465,7 @@ OPTIONS = Options(values=("n", "D", "noise", "scratch", "resume", "tag", "datase
                   prog="sfsc-global-search")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -530,7 +532,8 @@ def main_dk(args, units, name, out, logs, fca, ra, oc, runs, B, contextlib, n_ma
     tag = args.get("tag", "global_dk")
     schedule = SCHEDULES[args.get("schedule", "default")]
     sim = "dataset" in args
-    assert not sim or "relion-work" in args, "--mode=dk on a simulated set needs --relion-work=RUN"
+    if sim and "relion-work" not in args:
+        raise UserError("--mode=dk on a simulated set needs --relion-work=RUN")
     with open(logs / f"global-search-dk_{name}_{tag}.log", "a", encoding="utf-8") as lf:
         tee = B._Tee(lf, sys.__stdout__)
         with contextlib.redirect_stdout(tee), contextlib.redirect_stderr(tee):

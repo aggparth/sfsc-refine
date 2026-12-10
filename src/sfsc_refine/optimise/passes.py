@@ -53,7 +53,8 @@ def roll_volumes_f32(P, d, out=None):
 
 def run_pass(P, mask, R0, tau0, outdir, K, cap, variant, code, log=print, ckpt=None, k_update=None):
     import importlib
-    assert code in ("gpu", "stream"), f"code {code}: gpu or stream"
+    if code not in ("gpu", "stream"):
+        raise ValueError(f"code {code}: gpu or stream")
     sf = importlib.import_module(f"sfsc_refine.objective.{code}")
     old = sf.SHELLS
     sf.SHELLS = (1, K + 1)
@@ -145,10 +146,12 @@ def passes(P, mask, R0, tau0, outdir, K, *, code, cap=3000, max_passes=3, log=pr
     import cupy as cp
     from sfsc_refine.optimise import checkpoint as ckpt_mod
     from sfsc_refine.objective import gpu as sg
-    assert code in ("gpu", "stream"), f"code {code}: gpu or stream"
+    if code not in ("gpu", "stream"):
+        raise ValueError(f"code {code}: gpu or stream")
     shift = sg.shift_volumes_gpu
     if HOST_FLOAT32:                                  # float32 on the host, exact whole-voxel rolls
-        assert code == "stream", "HOST_FLOAT32: code=stream only"
+        if code != "stream":
+            raise ValueError("HOST_FLOAT32: code=stream only")
         P = np.asarray(P, dtype=np.float32)           # no copy when the caller's array is float32 (relion.external_job.load_half)
         shift = roll_volumes_f32
     else:

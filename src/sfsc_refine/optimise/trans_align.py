@@ -64,7 +64,8 @@ def eman2_shifts(R, t, tau_exp=None, frame="fixed"):
     'R^T' by a tie and gave EMAN2 a map 2.6 A coarser."""
     if frame == "fit":
         return eman2_shift_convention(R, t, tau_exp)
-    assert frame == "fixed", frame
+    if frame != "fixed":
+        raise ValueError(f"frame={frame!r}: fit or fixed")
     tau = np.ascontiguousarray(np.asarray(t, dtype=np.float64)[:, ::-1])
     conv = dict(EMAN2_FIXED, rule="fixed (truth-free)")
     if tau_exp is not None:

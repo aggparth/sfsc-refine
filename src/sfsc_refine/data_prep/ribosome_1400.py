@@ -27,6 +27,7 @@ import time
 
 import numpy as np
 from sfsc_refine import config
+from sfsc_refine.utils.errors import UserError, program
 
 SOURCE_1400 = config.get("ribosome_1400_source")
 SEED = 20261108
@@ -40,6 +41,7 @@ OPTIONS = Options(values=("scratch", "n"),
                   prog="sfsc-prep-ribosome-1400")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -67,7 +69,8 @@ def main():
     iou = float((Wa & wf)[inside].sum() / (Wa | wf)[inside].sum())
     res = dict(wedge_iou_file_vs_analytic_192=round(iou, 4))
     print(f"wedge_mask.mrc against the analytic +-60 deg wedge about axis 1 (192^3, inside the sphere): IoU {iou:.4f}", flush=True)
-    assert iou >= 0.95, "the 1400 set's wedge differs from ribosome_unaligned's; not prepared"
+    if not (iou >= 0.95):
+        raise UserError("the 1400 set's wedge differs from ribosome_unaligned's; not prepared")
     files = sorted(os.listdir(f"{SOURCE_1400}/top_1400_particles_mrc"))[:n_lim]
     ranks = [int(rdc.num(f)) for f in files]
     allg = os.path.join(data_root, "ribosome_1400_bin2")

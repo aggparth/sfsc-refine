@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from sfsc_refine.k_selection import kratchet as krm
+from sfsc_refine.utils.errors import UserError
 
 N = 60                                            # RELION's box; ours is N + 1
 
@@ -88,9 +89,9 @@ def test_state_round_trip_and_earlier_checkpoints(tmp_path, shells):
     other.restore(dict(st, w=None, same=1, saturated=False))
     assert other.K == 13
     # one of a removed variant does not
-    with pytest.raises(AssertionError):
+    with pytest.raises(UserError, match="start that run again"):
         other.restore(dict(st, w=[0.0, 1.0], same=0, saturated=False))
-    with pytest.raises(AssertionError):
+    with pytest.raises(UserError, match="start that run again"):
         other.restore(dict(st, w=None, same=3, saturated=True))
 
 
@@ -111,7 +112,7 @@ def test_restart_best_keeps_each_check(tmp_path, shells):
 
 
 def test_half_names(tmp_path):
-    with pytest.raises(AssertionError):
+    with pytest.raises(ValueError, match="half A or B"):
         ratchet(tmp_path, half="1")
 
 
@@ -122,5 +123,5 @@ def test_external_job_k_settings():
     assert ej.settings({"k_update": "0"})["dynamic"] is False
     assert ej.settings({"k_stop": "converged"})["every"] == 5
     for removed in ({"k_stop": "count"}, {"k_saturate": "3"}):
-        with pytest.raises(AssertionError):
+        with pytest.raises(UserError, match="were removed"):
             ej.settings(removed)

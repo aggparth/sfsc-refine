@@ -32,6 +32,7 @@ at the start of each half and the External job once, and nothing they do depends
 import json
 import os
 from dataclasses import asdict, dataclass, field
+from sfsc_refine.utils.errors import program
 
 GIB = 2 ** 30
 CALIBRATION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "memory_calibration.json")
@@ -189,6 +190,7 @@ def _options():
 OPTIONS = _options()
 
 
+@program
 def main():
     """sfsc-plan --n=N --box=D [--wvol-box=S] [--one-half] [--host-float32] [--json]: the plan for this machine."""
     import sys

@@ -49,6 +49,7 @@ from sfsc_refine import config
 from sfsc_refine.fsc import wedge_average as fa                  # noqa: F401  (before the log tee: it reconfigures stdout on import)
 from sfsc_refine.objective import shell_sfsc as oc
 from sfsc_refine.pipelines import simulated_eman2 as fca
+from sfsc_refine.utils.errors import UserError, program
 
 CAP = 3000
 METHOD = {"eman2": "trans_e2rule", "relion": "trans_relstart",
@@ -65,14 +66,16 @@ def start_poses(dataset, start, source, c, h, idx):
                 dict(start_from="identity", start_iteration=None, start_run=None, start_choice="none (identity)", start_pick="identity"))
     if start in ("global", "global_dk"):                   # pipelines.global_search's poses in the source run folder;
         d = runs.RESULTS_HOME / source / f"c{c}" / h / start  # global_dk = its Dynamic K mode (folder global_dk)
-        assert np.array_equal(np.load(d / "particle_index.npy"), idx), (source, c, h)
+        if not np.array_equal(np.load(d / "particle_index.npy"), idx):
+            raise UserError(f"{source} c{c} half {h}: {start}'s particles are not this half's (another split)")
         return (np.load(d / "final_R.npy"), np.load(d / "final_tau.npy"),
                 dict(start_from=start, start_iteration=None, start_run=source, start_choice="global_search.py" + ("" if start == "global" else " --mode=dk"),
                      start_pick=start))
     from sfsc_refine.relion import iterations as fit
     rn, x = fit.newest_choice(dataset, start, source, c)
     it = x["chosen_iteration"] if x["chosen_iteration"] is not None else (x["chosen_per_half"] or {}).get(h)
-    assert it is not None, f"{rn}: no {start} start for {dataset} c{c} half {h}; not started (the student decides)"
+    if it is None:
+        raise UserError(f"{rn}: no {start} start for {dataset} c{c} half {h}; not started (the student decides)")
     R, tau = fit.poses(start, runs.RESULTS_HOME / source, c, h, int(it), idx)
     m = tau.mean(0)
     return R, tau - m, dict(start_from=f"{start}:chosen", start_iteration=int(it), start_run=source, start_choice=rn,
@@ -114,6 +117,7 @@ def _options():
 OPTIONS = _options()
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -138,8 +142,10 @@ def main():
         raise SystemExit(f"{out}: not a run made by sfsc-simulated --init")
     logs.mkdir(parents=True, exist_ok=True)
     start, source = args["start"], args.get("source")
-    assert start == "identity" or source, "--source=RUN is needed for --start=eman2|relion|global"
-    assert start in METHOD, start
+    if not (start == "identity" or source):
+        raise UserError("--source=RUN is needed for --start=eman2|relion|global")
+    if start not in METHOD:
+        raise UserError(f"--start={start}: one of {', '.join(METHOD)}")
     method = METHOD[start]
     clusters = [int(x) for x in args.get("clusters", "0,1,2,3,4").split(",")]
     want = args.get("halves", "A,B").split(",")
@@ -149,14 +155,18 @@ def main():
     global STREAM
     if code == "stream":                         # --code=gpu with the streamed objective (same checks, same folder names)
         STREAM, code = True, "gpu"
-    assert code == "gpu", f"--code={code}: gpu or stream (the CPU path was removed)"
-    assert "relion-work" in args, "--relion-work=RUN is needed (its c<k>/relion_average holds RELION's inputs for Dynamic K)"
-    assert args.get("k0", "ab") == "ab" and args.get("k-rule", "gold") == "gold" and args.get("k-stop", "converged") == "converged", \
-        "K: starting K and Dynamic K between halves, stopped when converged (the other K options were removed)"
+    if code != "gpu":
+        raise UserError(f"--code={code}: gpu or stream (the CPU path was removed)")
+    if "relion-work" not in args:
+        raise UserError("--relion-work=RUN is needed (its c<k>/relion_average holds RELION's inputs for Dynamic K)")
+    if not (args.get("k0", "ab") == "ab" and args.get("k-rule", "gold") == "gold"
+            and args.get("k-stop", "converged") == "converged"):
+        raise UserError("K: starting K and Dynamic K between halves, stopped when converged (the other K options were removed)")
     kr_args = dict(every=int(args.get("k-update", 5)), rule="gold", stop="converged")   # rule, stop: recorded (the only ones)
-    assert kr_args["every"] > 0, "--k-update must be > 0 (Dynamic K)"
-    assert "--gpu-turns" in sys.argv[1:] or STREAM, \
-        "the halves of a simulated set take turns on the GPU: give --gpu-turns, or --code=stream"
+    if kr_args["every"] <= 0:
+        raise UserError("--k-update must be > 0 (Dynamic K)")
+    if not ("--gpu-turns" in sys.argv[1:] or STREAM):
+        raise UserError("the halves of a simulated set take turns on the GPU: give --gpu-turns, or --code=stream")
     method = method + "_crab"                    # Dynamic K between halves, from the starting K between halves
     restart_best = "--restart-best" in sys.argv[1:]   # each pass continues from its best state
     if restart_best:

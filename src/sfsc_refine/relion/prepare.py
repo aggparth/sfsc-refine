@@ -17,6 +17,7 @@ does not relaunch RELION when run/run_data.star exists). Works for any set `pipe
 import hashlib
 import sys
 from pathlib import Path
+from sfsc_refine.utils.errors import UserError, program
 
 
 class Prepared(Exception):
@@ -30,6 +31,7 @@ OPTIONS = Options(values=("resume", "set", "start", "mpi", "threads", "relion-se
                   prog="sfsc-relion-prepare")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -52,7 +54,8 @@ def main():
         import os
         from sfsc_refine.pipelines import real_data as ra
         rb.START_MAP = args["start"] if os.path.isabs(args["start"]) else os.path.join(ra.SETS[name], args["start"])
-        assert os.path.exists(rb.START_MAP), rb.START_MAP
+        if not os.path.exists(rb.START_MAP):
+            raise UserError(f"start map missing: {rb.START_MAP} (--start)")
     try:
         rb.run_relion(name, Path(out), int(args.get("mpi", 3)), int(args.get("threads", 16)), None, None,
                       overrides=rb.relion_overrides(args.get("relion-set")))      # e.g. --relion-set=sym:O,particle_diameter:180

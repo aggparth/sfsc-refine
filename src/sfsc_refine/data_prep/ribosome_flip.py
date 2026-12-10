@@ -31,6 +31,7 @@ from sfsc_refine.objective import shell_sfsc as oc
 from sfsc_refine.data_prep import checks as rdc
 from sfsc_refine.utils import paths as runs
 from sfsc_refine.io.mrc import READ_mrc
+from sfsc_refine.utils.errors import UserError, program
 
 XML = os.path.join(config.get("ribosome_pytom_source"), "3-ParticleList.xml")
 SCORES = os.path.join(config.get("ribosome_pytom_source"), "scores.npy")     # the ranking that numbers the 1400-particle set's files
@@ -70,6 +71,7 @@ OPTIONS = Options(values=("src", "dst", "labels", "signs"),
                   prog="sfsc-prep-ribosome-flip")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -80,13 +82,15 @@ def main():
     if signs_run is None:
         raise SystemExit("--signs=RUN is needed: the run folder of the contrast-transfer-function check (ctf_check.json, "
                          "key empirical_signs)")
-    assert not os.path.exists(dst), f"{dst} exists: not overwritten"
+    if os.path.exists(dst):
+        raise UserError(f"{dst} exists: not overwritten")
     out, _ = oc.run_folder("ribosome-flip-prep")
     signs = json.load(open(runs.RESULTS_HOME / signs_run / "ctf_check.json"))["empirical_signs"]
     man = json.load(open(os.path.join(src, "manifest.json")))
     tomo_all = [int(t) for t in re.findall(r'Origin="[^"]*tomogram_(\d+)_WBP', open(XML).read())]
     labels = arg("labels", "list")
-    assert labels in ("list", "scores"), labels
+    if labels not in ("list", "scores"):
+        raise UserError(f"--labels={labels}: list or scores")
     if labels == "scores":                         # particle number = rank from 1 by SCORES, descending
         order = np.argsort(-np.load(SCORES), kind="stable")
         tomo_of = lambda k: tomo_all[int(order[int(k) - 1])]

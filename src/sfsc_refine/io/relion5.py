@@ -26,6 +26,7 @@ grid (s, s, s), index s/2 = zero frequency, to be sampled at c R xi with c = s /
 import os
 
 import numpy as np
+from sfsc_refine.utils.errors import UserError
 
 POSE_COLS = ("rlnAngleRot", "rlnAngleTilt", "rlnAnglePsi", "rlnOriginXAngst", "rlnOriginYAngst", "rlnOriginZAngst")
 
@@ -60,7 +61,8 @@ def read_star(path):
     for b in blocks:
         if b["kind"] == "table":
             bad = [r for r in b["rows"] if len(r) != len(b["cols"])]
-            assert not bad, f"data_{b['name']}: {len(bad)} rows with the wrong number of fields"
+            if bad:
+                raise UserError(f"data_{b['name']}: {len(bad)} rows with the wrong number of fields")
     return blocks
 
 
@@ -119,9 +121,11 @@ def load_pseudo_subtomo(data_path, weights_path):
     """(data on our odd box (s+1)^3 float32, W full centred (s, s, s) float32, multiplicity full centred (s, s, s) float32)."""
     d = read_mrc(data_path)
     s = d.shape[0]
-    assert d.shape == (s, s, s), d.shape
+    if d.shape != (s, s, s):
+        raise UserError(f"{data_path}: expected a cube, got shape {d.shape}")
     w = read_mrc(weights_path)
-    assert w.shape == (2 * s, s, s // 2 + 1), (w.shape, s)
+    if w.shape != (2 * s, s, s // 2 + 1):
+        raise UserError(f"{weights_path}: shape {w.shape}, expected ({2 * s}, {s}, {s // 2 + 1}) for box {s}")
     data = np.pad(d, ((0, 1), (0, 1), (0, 1)))                         # relion.score.to_odd: centre index s/2 kept
     W = full_from_half(w[:s].astype(np.float64)).astype(np.float32)
     mult = full_from_half(w[s:].astype(np.float64)).astype(np.float32)
@@ -145,7 +149,8 @@ class Rel5Particles:
         vals = column(self.optics, name, cast)
         if group is not None:
             return vals[self.og_row[group]]
-        assert len(set(vals)) == 1, f"{name} differs between optics groups: {vals}"
+        if len(set(vals)) != 1:
+            raise UserError(f"{name} differs between optics groups: {vals}")
         return vals[0]
 
     def pixel_size(self):
@@ -202,7 +207,8 @@ def write_optimisation_set(in_path, particles_path, out_path):
     """RELION 5's optimisation set with the particles file replaced (rlnTomoParticlesFile); every other entry as read."""
     blocks = read_star(in_path)
     b = blocks[0]
-    assert b["kind"] == "kv", "optimisation set: expected one key-value block"
+    if b["kind"] != "kv":
+        raise UserError("optimisation set: expected one key-value block")
     items = [(k, particles_path if k == "rlnTomoParticlesFile" else v) for k, v in b["items"]]
     if "rlnTomoParticlesFile" not in dict(b["items"]):
         items.append(("rlnTomoParticlesFile", particles_path))

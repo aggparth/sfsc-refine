@@ -40,6 +40,7 @@ import numpy as np
 
 from sfsc_refine import config
 from sfsc_refine.data_prep import checks as rdc
+from sfsc_refine.utils.errors import UserError, program
 
 OUT_DATA = config.get("data")
 D = 61
@@ -136,6 +137,7 @@ OPTIONS = Options(values=("scratch", "n"),
                   prog="sfsc-prep-ribosome")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -145,7 +147,8 @@ def main():
     args = dict(a.lstrip("-").split("=", 1) for a in sys.argv[1:] if "=" in a)
     scratch = args.get("scratch")
     n_lim = int(args["n"]) if "n" in args else None
-    assert n_lim is None or scratch, "--n is for smoke tests only"
+    if not (n_lim is None or scratch):
+        raise UserError("--n is for smoke tests only")
     provenance.require_clean_tree(scratch is not None)
     out, _ = oc.run_folder("ribosome-prep", scratch=scratch)
     data_root = os.path.join(scratch, "DATA") if scratch else OUT_DATA

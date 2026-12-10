@@ -32,6 +32,7 @@ import sys
 import time
 import traceback
 from pathlib import Path
+from sfsc_refine.utils.errors import program
 
 STATUS_EVERY_STEPS, STATUS_EVERY_S = 10, 300
 TAIL = 15
@@ -553,6 +554,7 @@ def _options():
 OPTIONS = _options()
 
 
+@program
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if any(a in ("-h", "--help") for a in argv):

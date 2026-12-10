@@ -35,6 +35,7 @@ import numpy as np
 from sfsc_refine import config
 from sfsc_refine.data_prep import groel_mask as gmf
 from sfsc_refine.data_prep import checks as rdc
+from sfsc_refine.utils.errors import program
 
 OUT_DATA = config.get("data")
 HALF_ANGLE, APIX, LP = 66.0, 12.0, 42.0   # pixel size 12 A per voxel; LP = 42 A is shell 32 x 12 / 42 = 9.1 of the 32^3 box
@@ -77,6 +78,7 @@ OPTIONS = Options(values=("fit-run",),
                   prog="sfsc-prep-groel")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop

@@ -37,6 +37,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+from sfsc_refine.utils.errors import CommandFailed, UserError
 
 K_MIN = 5
 COLS = ["rlnImageName", "rlnCtfImage", "rlnAngleRot", "rlnAngleTilt", "rlnAnglePsi", "rlnOriginXAngst", "rlnOriginYAngst",
@@ -85,7 +86,8 @@ class GpuTurn:
 def _run(cmd, cwd, logf):
     with open(logf, "a") as lf:
         r = subprocess.run(cmd, cwd=str(cwd), shell=True, stdout=lf, stderr=subprocess.STDOUT)
-    assert r.returncode == 0, f"RELION command failed ({r.returncode}): {cmd} (log {logf})"
+    if r.returncode != 0:
+        raise CommandFailed(f"RELION command failed ({r.returncode}): {cmd} (log {logf})")
 
 
 def _run_pair(cmds, cwd, logf):
@@ -94,7 +96,8 @@ def _run_pair(cmds, cwd, logf):
     with open(logf, "a") as lf:
         ps = [subprocess.Popen(c, cwd=str(cwd), shell=True, stdout=lf, stderr=subprocess.STDOUT) for c in cmds]
         rc = [q.wait() for q in ps]
-    assert all(r == 0 for r in rc), f"RELION commands failed ({rc}): {cmds} (log {logf})"
+    if not all(r == 0 for r in rc):
+        raise CommandFailed(f"RELION commands failed ({rc}): {cmds} (log {logf})")
 
 
 def read_fsc(pp_star):
@@ -223,7 +226,8 @@ class KRatchet:
 
     def __init__(self, work, every, idx, relion_work, Q, half, sync, D, log=print):
         from sfsc_refine.relion import score as rs
-        assert every >= 0 and half in ("A", "B"), (every, half)
+        if not (every >= 0 and half in ("A", "B")):
+            raise ValueError(f"every={every}, half={half!r}: every >= 0 and half A or B")
         self.work, self.every, self.idx, self.Q, self.half, self.log = Path(work), int(every), np.asarray(idx), Q, half, log
         self.sync = Path(sync)
         self.optics, self.rows, self.px, self.N = rs.read_particles_star(Path(relion_work) / "particles.star")
@@ -258,8 +262,9 @@ class KRatchet:
         return dict(K=self.K, seq=self.seq, history=self.history, H_reg=self.H_reg)
 
     def restore(self, st):
-        assert st.get("w") is None and not st.get("saturated"), \
-            "a checkpoint of a run with FSC-weighted shells or the count stop (both removed): start that run again"
+        if not (st.get("w") is None and not st.get("saturated")):
+            raise UserError("a checkpoint of a run with FSC-weighted shells or the count stop (both removed): "
+                            "start that run again")
         self.K, self.seq, self.history = int(st["K"]), int(st["seq"]), list(st["history"])
         self.H_reg = st.get("H_reg")
         self.apply()

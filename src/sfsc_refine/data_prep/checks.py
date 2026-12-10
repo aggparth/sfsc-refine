@@ -39,6 +39,7 @@ import time
 
 import numpy as np
 from sfsc_refine import config
+from sfsc_refine.utils.errors import program
 
 DATA = config.get("source_data")
 RIBO_P, RIBO_M = f"{DATA}/Pre-Aligned_Ribosome_Data/particles_top_500", f"{DATA}/Pre-Aligned_Ribosome_Data/masks_top_500"
@@ -230,6 +231,7 @@ from sfsc_refine.utils.cli import Options                       # noqa: E402
 OPTIONS = Options(prog="sfsc-data-checks")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop

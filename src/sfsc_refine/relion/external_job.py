@@ -39,6 +39,7 @@ import traceback
 import numpy as np
 
 from sfsc_refine.k_selection import kratchet as krm
+from sfsc_refine.utils.errors import UserError, program
 
 # the values of pipelines.real_data.FAST_VARIANT, repeated here instead of imported
 FAST_VARIANT = dict(grad_fields="rotated", step_rule="grow", stop_rel=1e-6)
@@ -78,11 +79,12 @@ def check_labels(a, log):
     its own) is reported in run.out and not used. Removed labels stop the job with the reason."""
     import difflib
     if "k_saturate" in a:
-        raise ValueError("--k_saturate was removed (the count stop); Dynamic K stops when converged")
+        raise UserError("--k_saturate was removed (the count stop); Dynamic K stops when converged")
     for k in sorted(set(a) - LABELS):
         near = difflib.get_close_matches(k, sorted(LABELS - {"_child"}), n=1, cutoff=0.75)
         if near:
-            raise ValueError(f"unknown label --{k} (did you mean --{near[0]}?); labels: {' '.join('--' + x for x in sorted(LABELS - {'_child'}))}")
+            raise UserError(f"unknown label --{k} (did you mean --{near[0]}?); labels: "
+                            f"{' '.join('--' + x for x in sorted(LABELS - {'_child'}))}")
         log(f"[in] label --{k} is not used by this job (ignored)")
 
 
@@ -90,9 +92,10 @@ def settings(a):
     """The K settings from the labels (defaults: starting K between halves, Dynamic K between halves)."""
     k = dict(k0=a.get("k0", "ab"), every=int(a.get("k_update", 5)), rule="gold", stop="converged",   # rule, stop: recorded only
              gpu_turns=a.get("gpu_turns", "1") == "1")
-    assert k["k0"] == "ab", f"--k0 {k['k0']}: only ab (starting K between halves)"
-    assert a.get("k_stop", "converged") == "converged" and "k_saturate" not in a, \
-        "--k_stop count and --k_saturate were removed: Dynamic K stops only where the poses have converged"
+    if k["k0"] != "ab":
+        raise UserError(f"--k0 {k['k0']}: only ab (starting K between halves)")
+    if not (a.get("k_stop", "converged") == "converged" and "k_saturate" not in a):
+        raise UserError("--k_stop count and --k_saturate were removed: Dynamic K stops only where the poses have converged")
     k["dynamic"] = "k" not in a and k["every"] > 0
     return k
 
@@ -110,10 +113,12 @@ def make_relion_work(ps, out):
     for i in range(ps.n):
         for src, nm in zip(ps.files(i), (f"p{i}.mrc", f"w{i}.mrc")):
             dst, src = os.path.join(rw, "parts", nm), os.path.abspath(src)
-            assert os.path.exists(src), f"particle file missing: {src}"
+            if not os.path.exists(src):
+                raise UserError(f"particle file missing: {src}")
             if os.path.islink(dst) and os.readlink(dst) == src:
                 continue
-            assert not os.path.lexists(dst), f"{dst} exists and is not a link to {src}"
+            if os.path.lexists(dst):
+                raise UserError(f"{dst} exists and is not a link to {src}")
             try:
                 os.symlink(src, dst)
             except OSError as e:
@@ -121,7 +126,8 @@ def make_relion_work(ps, out):
         rows.append([f"parts/p{i}.mrc", f"parts/w{i}.mrc", "0", "0", "0", "0", "0", "0", "1"])
     oc_ = ps.optics["cols"]
     miss = [c for c in ("rlnVoltage", "rlnSphericalAberration", "rlnAmplitudeContrast") if c not in oc_]
-    assert not miss, f"optics without {miss}: relion_reconstruct (ObservationModel::loadSafely) then reads no particles"
+    if miss:
+        raise UserError(f"optics without {miss}: relion_reconstruct (ObservationModel::loadSafely) then reads no particles")
     orow = list(ps.optics["rows"][0])
     orow[oc_.index("rlnOpticsGroup")] = "1"
     rio.write_star(os.path.join(rw, "particles.star"),
@@ -284,6 +290,7 @@ def clear_stale_locks(out, log):
             log(f"[parent] removed a stale lock from an earlier attempt: kr_sync/{f}")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -307,7 +314,8 @@ def main():
         from sfsc_refine.io import relion5 as rio
         ps = rio.Rel5Particles(a["in_parts"], project_dir=os.getcwd())
         is3d, pre = ps.is_3d_premultiplied()
-        assert is3d and pre, "needs 3D CTF-premultiplied pseudo-subtomograms (Extract subtomos with 3D output, not 2D stacks)"
+        if not (is3d and pre):
+            raise UserError("needs 3D CTF-premultiplied pseudo-subtomograms (Extract subtomos with 3D output, not 2D stacks)")
         px, s = ps.pixel_size(), ps.box()
         D = s + 1
         halves = ps.halves()
@@ -320,7 +328,8 @@ def main():
         avail, margin = mem_available_gb(), float(a.get("ram_margin", 26))
         log(f"[ram] the halves' arrays need ~{need:.1f} GB ({'both halves at once' if ks['dynamic'] else 'one half at a time'}); "
             f"available {avail:.1f} GB; kept free {margin:.0f} GB")
-        assert avail - need >= margin, f"not enough memory: need ~{need:.1f} GB + {margin:.0f} GB free, available {avail:.1f} GB"
+        if not (avail - need >= margin):
+            raise UserError(f"not enough memory: need ~{need:.1f} GB + {margin:.0f} GB free, available {avail:.1f} GB")
         rec.update(px=px, relion_box=s, box=D, k_settings=ks, ram_need_gb=round(need, 1))
         from sfsc_refine import plan as pl                      # advisory: the machine and the plan, in <o>/plan.json
         pl.record(out, pl.Problem(nh, D, wvol_box=s, together=ks["dynamic"], host_float32=True), log=log)
@@ -336,7 +345,8 @@ def main():
         rec.update(K=K, K_info=kinfo)
         rec["halves"] = {}
         if ks["dynamic"]:
-            assert ks["k0"] == "ab" and "halves" not in a, "Dynamic K between halves needs both halves and K0 between halves (--k0 ab)"
+            if not (ks["k0"] == "ab" and "halves" not in a):
+                raise UserError("Dynamic K between halves needs both halves and K0 between halves (--k0 ab)")
             json.dump(dict(K0=int(K), j=[int(x) for x in j0], f=[float(x) for x in f0], extra=ex0),
                       open(os.path.join(out, "k0.json"), "w"), default=str)
             clear_stale_locks(out, log)
@@ -370,8 +380,8 @@ def main():
         json.dump(rec, open(os.path.join(out, "ours_external.json"), "w"), indent=1, default=str)
         open(os.path.join(out, "RELION_JOB_EXIT_SUCCESS"), "w").close()
         log("[done]", star_out)
-    except Exception:
-        err = traceback.format_exc()
+    except Exception as e:                                      # a user's error as its message; anything else with its traceback
+        err = f"error: {e}\n" if isinstance(e, UserError) else traceback.format_exc()
         open(os.path.join(out, "run.err"), "a").write(err)
         log(err)
         open(os.path.join(out, "RELION_JOB_EXIT_FAILURE"), "w").close()

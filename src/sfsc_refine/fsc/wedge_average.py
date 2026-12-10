@@ -31,7 +31,8 @@ def wedge_average(P, mask, R, idx, how="divide"):
     mask is >= 0.5, m = number of particles covering each Fourier voxel. how="divide" (default): s / m where m >= 1, else 0.
     how="sum": s / n, n = len(idx), no division by coverage, as the "sum" of fsc.averages.average."""
     import cupy as cp
-    assert how in ("divide", "sum"), how
+    if how not in ("divide", "sum"):
+        raise ValueError(f"how={how!r}: divide or sum")
     Prot, Mrot = oc.rotate_set(P[idx], mask, R[idx], "constant")
     s = cp.zeros(P.shape[1:], dtype=cp.complex128)
     m = cp.zeros(P.shape[1:], dtype=cp.float64)

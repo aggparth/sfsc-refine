@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 from sfsc_refine import config
+from sfsc_refine.utils.errors import CommandFailed, program
 
 STAGES = [("mc", "motioncorr_tomo.star", "input_star_mics", "corrected_tilt_series.star"),
           ("ctf", "ctffind_tomo.star", "input_star_mics", "tilt_series_ctf.star"),
@@ -64,6 +65,7 @@ OPTIONS = Options(values=("project", "stages", "from"),
                   prog="sfsc-chlamy-pipeline")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -90,15 +92,18 @@ def main():
         before = {p for p, _ in processes(work)}
         r = subprocess.run(["relion_pipeliner", "--addJobFromStar", t], cwd=work, env=ENV, capture_output=True, text=True)
         new = [p for p, _ in processes(work) if p not in before]
-        assert r.returncode == 0 and len(new) == 1, f"{name}: job not added ({r.stdout[-300:]} {r.stderr[-300:]})"
+        if not (r.returncode == 0 and len(new) == 1):
+            raise CommandFailed(f"{name}: job not added ({r.stdout[-300:]} {r.stderr[-300:]})")
         jobdir = new[0]
-        assert "_rlnJobIsTomo                           1" in open(os.path.join(work, jobdir, "job.star")).read(), f"{jobdir}: not tomo"
+        if "_rlnJobIsTomo                           1" not in open(os.path.join(work, jobdir, "job.star")).read():
+            raise CommandFailed(f"{jobdir}: not tomo")
         print(f"[{name}] {jobdir} added (input {inp})", flush=True)
         if not dry:
             subprocess.run(["relion_pipeliner", "--RunJobs", jobdir], cwd=work, env=ENV,
                            stdout=open(os.path.join(work, jobdir, "pipeliner_run.log"), "w"), stderr=subprocess.STDOUT)
             status = dict(processes(work))[jobdir]
-            assert status == "Succeeded" and os.path.exists(os.path.join(work, jobdir, outname)), f"[{name}] {jobdir}: {status}"
+            if not (status == "Succeeded" and os.path.exists(os.path.join(work, jobdir, outname))):
+                raise CommandFailed(f"[{name}] {jobdir}: {status}")
             print(f"[{name}] {jobdir} succeeded", flush=True)
         inp = os.path.join(jobdir, outname)
     print("done" + (" (dry: nothing ran)" if dry else ""))

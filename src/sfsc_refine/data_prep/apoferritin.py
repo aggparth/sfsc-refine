@@ -41,6 +41,7 @@ import time
 
 import numpy as np
 from sfsc_refine import config
+from sfsc_refine.utils.errors import UserError, program
 
 RAW = os.path.join(config.get("data"), "raw_empiar10171")
 WORK = os.path.join(config.get("data"), "apoferritin_work")
@@ -223,6 +224,7 @@ from sfsc_refine.utils.cli import Options                       # noqa: E402
 OPTIONS = Options(prog="sfsc-prep-apoferritin")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -241,7 +243,8 @@ def main():
     res = dict(started=time.strftime("%Y-%m-%d %H:%M:%S"))
     azim, org, tilt, rot = protomo()
     mt, mdef = mdoc()
-    assert np.allclose(mt, tilt, atol=0.01), "tomo3d.st.mdoc and series0015.tlt tilt angles differ"
+    if not np.allclose(mt, tilt, atol=0.01):
+        raise UserError("tomo3d.st.mdoc and series0015.tlt tilt angles differ")
     res["geometry"] = dict(azimuth=azim, n_views=len(tilt), tilt_range=[min(tilt), max(tilt)], rotation_range=[min(rot), max(rot)],
                            tilts=list(tilt), mdoc_defocus_um=mdef)
     write_geometry(WORK, azim, org, rot, tilt)

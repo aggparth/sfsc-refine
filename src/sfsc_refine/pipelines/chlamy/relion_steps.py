@@ -57,6 +57,7 @@ import subprocess
 import sys
 import tempfile
 from sfsc_refine import config
+from sfsc_refine.utils.errors import UserError, program
 
 HOST = config.get("relion_host")
 RUN = config.get("chlamy_relion_run")
@@ -261,6 +262,7 @@ OPTIONS = Options(values=("check", "classes", "iter", "mask_blob", "prefix", "re
                   prog="sfsc-chlamy-relion-steps")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -274,18 +276,23 @@ def main():
     dry = "--dry" in sys.argv
     for t in tomos:   # template matching is finished for this tomogram: 800 picks, tomogram name known to the tomogram set
         n = rows(os.path.join(LOCAL, tm_star(t)))
-        assert n == 800, f"{t}: {n} picks in {tm_star(t)}"
-        assert f" {t} " in " " + open(os.path.join(LOCAL, TOMOSET)).read().replace("\n", " ") + " ", f"{t} not in {TOMOSET}"
+        if n != 800:
+            raise UserError(f"{t}: {n} picks in {tm_star(t)}")
+        if f" {t} " not in " " + open(os.path.join(LOCAL, TOMOSET)).read().replace("\n", " ") + " ":
+            raise UserError(f"{t} not in {TOMOSET}")
     stage = tempfile.mkdtemp(prefix="chlamy_steps_")    # copied to the run folder on the RELION machine
     work = tempfile.mkdtemp(prefix="chlamy_work_")      # local only (fetched maps, low-pass, checks)
     p_ = f"{prefix}/" if prefix else ""
     it_ = int(arg("iter", "25"))
     ref_class, mask_blob = arg("ref_class", "1"), arg("mask_blob")
-    assert mask_blob in (None, "main"), mask_blob
+    if mask_blob not in (None, "main"):
+        raise UserError(f"--mask_blob={mask_blob}: only main (or leave it out)")
     threshold, trec, arec = arg("threshold", "0.02"), None, None
     if ref_class == "avg":                              # the particle-weighted average of the kept class maps
-        assert arg("classes"), "--ref_class=avg needs --classes"
-        assert "select" in steps, "--ref_class=avg is written into the Select job folder: run it with the select step"
+        if not arg("classes"):
+            raise UserError("--ref_class=avg needs --classes")
+        if "select" not in steps:
+            raise UserError("--ref_class=avg is written into the Select job folder: run it with the select step")
         kept = sorted(int(x) for x in arg("classes").split(","))
         c6 = f"{p_}Class3D/job005"
         src = os.path.join(work, "class6_data.star")
@@ -319,7 +326,8 @@ def main():
             trec.update(main_blob(os.path.join(work, "lowpass25.mrc"), thr, blob, local_map))
             trec.update(local_mask_check(blob, work))
             print(f"main blob and local mask check: {trec}")
-    assert mask_blob is None or "mask" not in steps or trec is not None, "--mask_blob=main is built with --threshold=auto"
+    if not (mask_blob is None or "mask" not in steps or trec is not None):
+        raise UserError("--mask_blob=main is built with --threshold=auto")
     cmds = commands(prefix, tomos, arg("T", "1"), it_, ref_class, threshold, arg("refine_iter_max"), mask_blob)
     jobs = []
     for s in steps:

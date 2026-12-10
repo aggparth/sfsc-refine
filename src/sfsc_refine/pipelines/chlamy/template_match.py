@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import sys
 from sfsc_refine import config
+from sfsc_refine.utils.errors import CommandFailed, UserError, program
 
 TM = os.path.join(config.get("data"), "external_refs", "tomoguide_TM")
 PYT = config.get("pytom_bin")
@@ -45,7 +46,8 @@ def run(cmd, dry, cwd=None):
     print(("[dry] " if dry else "") + " ".join(cmd), flush=True)
     if not dry:
         r = subprocess.run(cmd, env=ENV, cwd=cwd)
-        assert r.returncode == 0, f"failed: {' '.join(cmd)}"
+        if r.returncode != 0:
+            raise CommandFailed(f"failed: {' '.join(cmd)}")
 
 
 def tomograms(proj, star):
@@ -66,10 +68,12 @@ def tm_input(proj, star):
     os.makedirs(os.path.join(dst, "tilt_series"), exist_ok=True)
     g = rio.block(rio.read_star(src), "global")
     ts = rio.column(g, "rlnTomoTiltSeriesStarFile")
-    assert len({os.path.basename(t) for t in ts}) == len(ts), f"tilt-series star names not unique: {ts}"
+    if len({os.path.basename(t) for t in ts}) != len(ts):
+        raise UserError(f"tilt-series star names not unique: {ts}")
     for t in ts:
         f = t if os.path.isabs(t) else os.path.join(proj, t)
-        assert os.path.exists(f), f
+        if not os.path.exists(f):
+            raise UserError(f"tilt-series star file missing: {f}")
         shutil.copyfile(f, os.path.join(dst, "tilt_series", os.path.basename(t)))
     shutil.copyfile(src, os.path.join(dst, "tomograms.star"))
     print(f"pytom input: {dst} (tomograms.star + {len(ts)} tilt-series stars)", flush=True)
@@ -84,6 +88,7 @@ OPTIONS = Options(values=("project", "stage", "tomograms"),
                   prog="sfsc-chlamy-template-match")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -115,7 +120,8 @@ def main():
         if stage in ("extract", "all"):
             import glob
             stars = sorted(glob.glob(os.path.join(tm_dir, "*", "*_particles.star")))
-            assert stars or dry, f"no *_particles.star under {tm_dir}"
+            if not (stars or dry):
+                raise UserError(f"no *_particles.star under {tm_dir}")
             run(["pytom_merge_stars.py", "-i"] + (stars or [os.path.join(tm_dir, "<tomo>", "<tomo>_particles.star")])
                 + ["-o", os.path.join(tm_dir, "all_particles.star"), "--relion5-compat"], dry)
 

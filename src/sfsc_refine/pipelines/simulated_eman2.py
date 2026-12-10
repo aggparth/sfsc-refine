@@ -53,6 +53,7 @@ import numpy as np
 from sfsc_refine import config
 from sfsc_refine.fsc import wedge_average as fa                  # noqa: F401  (before the log tee: it reconfigures stdout on import)
 from sfsc_refine.objective import shell_sfsc as oc
+from sfsc_refine.utils.errors import UserError, program
 
 METHODS = ("eman2",)          # the SFSC alignment of these sets is pipelines.simulated
 CAP = 300
@@ -161,6 +162,7 @@ OPTIONS = Options(values=("scratch", "methods", "clusters", "dataset", "halves",
                   prog="sfsc-eman2-simulated")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -171,7 +173,8 @@ def main():
     args = dict(a.lstrip("-").split("=", 1) for a in sys.argv[1:] if "=" in a)
     scratch = args.get("scratch")
     methods = args.get("methods", ",".join(METHODS)).split(",")
-    assert all(m in METHODS for m in methods), methods
+    if not all(m in METHODS for m in methods):
+        raise UserError(f"--methods={','.join(methods)}: known methods {', '.join(METHODS)}")
     clusters = [int(x) for x in args.get("clusters", "0,1,2,3,4").split(",")]
     dataset = args.get("dataset", "10deg")
     want_halves = args.get("halves", "A,B").split(",")

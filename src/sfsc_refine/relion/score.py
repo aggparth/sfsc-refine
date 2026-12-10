@@ -59,6 +59,7 @@ import time
 import numpy as np
 from pathlib import Path
 from sfsc_refine import config
+from sfsc_refine.utils.errors import CommandFailed, UserError, program
 
 HOST = config.get("relion_host")
 RROOT = config.get("relion_runs")        # on the RELION machine, relative to its home
@@ -241,7 +242,8 @@ def agree_mask(s, h):
         keep = np.ones(len(idx), dtype=bool)
         for m in SETS[s]["keep_by"]:
             d = al / h / m
-            assert np.array_equal(np.load(d / "particle_index.npy"), idx), (s, h, m)
+            if not np.array_equal(np.load(d / "particle_index.npy"), idx):
+                raise UserError(f"{s} half {h}: {m}'s particles are not this half's (another split)")
             keep &= npc.frame(np.load(d / "final_R.npy"), Rr)[2] < SETS[s]["keep_within_deg"]
         _AGREE[(s, h)] = keep
     return _AGREE[(s, h)]
@@ -257,7 +259,8 @@ def nested_poses(s, src, al, h, idx, m):
     man_t = json.load(open(Path(ra.SETS[s]) / "manifest.json"))["particles"]
     man_s = json.load(open(Path(ra.SETS[src]) / "manifest.json"))["particles"]
     for x in (s, src):
-        assert np.allclose(np.load(Path(ra.SETS[x]) / "start_R.npy"), np.eye(3)), x
+        if not np.allclose(np.load(Path(ra.SETS[x]) / "start_R.npy"), np.eye(3)):
+            raise UserError(f"{x}: start poses are not the identity; this score assumes they are")
     d = al / src / h / m
     where = {int(man_s[int(j)]): k for k, j in enumerate(np.load(d / "particle_index.npy"))}
     k = np.array([where[int(man_t[int(i)])] for i in idx])
@@ -285,7 +288,8 @@ def poses(s, c, m):
                 R, tau = nested_poses(s, SETS[s]["nested_from"][pre], run_dir(SETS[s]["align"]), h, idx, base_m)
             elif m.endswith("_start"):                                # ours' own start poses (profile 'iter')
                 d = al / h / m[:-len("_start")]
-                assert np.array_equal(np.load(d / "particle_index.npy"), idx), (s, m, h)
+                if not np.array_equal(np.load(d / "particle_index.npy"), idx):
+                    raise UserError(f"{s} half {h}: {m}'s particles are not this half's (another split)")
                 R, tau = np.load(d / "start_R.npy"), np.load(d / "start_tau.npy")
             elif m.startswith("relit"):                               # RELION's iteration k, as relion_iter_fsc.one_iteration
                 R, tau, _ = ra.relion_poses(al / "relion_work" / "run" / f"run_it{int(m[5:]):03d}_data.star", Q, idx, {"A": 1, "B": 2}[h])
@@ -298,7 +302,8 @@ def poses(s, c, m):
                 tau = np.asarray(t, dtype=np.float64)[:, ::-1]
             else:
                 d = alm / h / alias.get(m, (s, m))[1]
-                assert np.array_equal(np.load(d / "particle_index.npy"), idx), (s, m, h)
+                if not np.array_equal(np.load(d / "particle_index.npy"), idx):
+                    raise UserError(f"{s} half {h}: {m}'s particles are not this half's (another split)")
                 R, tau = np.load(d / "final_R.npy"), np.load(d / "final_tau.npy")
             if SETS[s].get("keep_within_deg") is not None:                # profile 'agree': the common subset
                 k = agree_mask(s, h)
@@ -337,7 +342,8 @@ def poses(s, c, m):
         elif m.endswith("_start"):                                    # start_R / start_tau saved by `pipelines.simulated`
             d = al / h / base_m
             if (d / "particle_index.npy").exists():
-                assert np.array_equal(np.load(d / "particle_index.npy"), idx), (s, c, m, h)
+                if not np.array_equal(np.load(d / "particle_index.npy"), idx):
+                    raise UserError(f"{s} c{c} half {h}: {m}'s particles are not this half's (another split)")
             R, tau = np.load(d / "start_R.npy"), np.load(d / "start_tau.npy")
         else:
             d = src / h / m
@@ -388,7 +394,8 @@ def export(out, sets, npass):
                 info["steps"][m] = stored_steps(s, m) if use else {"A": [], "B": []}
             steps = info["steps"][m] if npass == 1 else prev["cumulative"][u][m]
             for h, (idx, R, t) in ph.items():
-                assert np.array_equal(split.setdefault(h, idx), idx), f"{u} {m} {h}: a different particle split"
+                if not np.array_equal(split.setdefault(h, idx), idx):
+                    raise UserError(f"{u} {m} {h}: a different particle split")
                 for step in steps[h]:                                 # the cumulative moves, in order
                     R, t = compose(R, t, step["H"], step["s"])
                 Rf = R if Q is None else np.einsum("nji,njk->nik", Q[idx], R)
@@ -498,7 +505,8 @@ def remote(out, phase, start):
     sh = loc / f"run_{phase}.sh"
     sh.write_text("\n".join(lines) + "\n")
     r = ssh(f"mkdir -p ~/{rdir}")
-    assert r.returncode == 0, r.stderr
+    if r.returncode != 0:
+        raise CommandFailed(f"ssh mkdir ~/{rdir} failed: {r.stderr}")
     for u in todo:
         info = man[u]
         s, c = info["set"], info["cluster"]
@@ -515,7 +523,8 @@ def remote(out, phase, start):
                         src = f"~/{RROOT}/{REMOTE_INPUTS[s]}"
                         r = ssh(f"cd ~/{rdir}/{u} && ln -s {src}/parts parts && (test -e {src}/masks && ln -s {src}/masks masks || true) "
                                 f"&& (test -e {src}/wedge.mrc && ln -s {src}/wedge.mrc wedge.mrc || true)")
-                        assert r.returncode == 0, r.stderr
+                        if r.returncode != 0:
+                            raise CommandFailed(f"ssh: linking the inputs of {u} failed: {r.stderr}")
                     else:
                         w = relion_work(s, c)
                         items = [str(w / "parts")] + [str(w / x) for x in ("masks", "wedge.mrc") if (w / x).exists()]
@@ -708,9 +717,11 @@ def maskfix(out, units):
     for u in units:
         info = man[u]
         s, c, N, px = info["set"], info["cluster"], info["box"], info["px"]
-        assert SETS[s]["kind"] == "sim", u
+        if SETS[s]["kind"] != "sim":
+            raise UserError(f"{u}: the comparison with the truth is for simulated sets only ({s} is not)")
         t = np.asarray(dataset_specs.truth_map(s, c), dtype=np.float64)[:N, :N, :N]
-        assert abs(t.min()) > 10 * abs(t.max()), f"{u}: the protein is not clearly negative ({t.min():.3g}, {t.max():.3g})"
+        if not (abs(t.min()) > 10 * abs(t.max())):
+            raise UserError(f"{u}: the protein is not clearly negative ({t.min():.3g}, {t.max():.3g})")
         src = SIM_SIGN * t
         lp = fm.lowpass(to_odd(src), ((N + 1) * px) / LOWPASS_A, edge=2.0)[:N, :N, :N]
         sph = hs.soft_sphere(N + 1)[:N, :N, :N] > 0.5
@@ -804,6 +815,7 @@ OPTIONS = Options(values=("resume", "scratch", "sets", "profile", "pass", "reuse
                   positional=1, prog="sfsc-relion-score")
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop

@@ -55,6 +55,7 @@ import numpy as np
 from sfsc_refine import config
 from sfsc_refine.fsc import wedge_average as fa                  # before any output redirection: it reconfigures stdout on import
 from sfsc_refine.objective import shell_sfsc as oc
+from sfsc_refine.utils.errors import UserError, program
 
 # the data setting (config/paths.local.ini or SFSC_DATA; default <repository>/DATA), read once at import; --data=DIR
 # overrides it for one run (load)
@@ -99,7 +100,9 @@ def relion_poses(star, Q, idx, sub):
         R, T = [], []
         for i in idx:
             r = got[int(i)]
-            assert int(r["rlnRandomSubset"]) == sub, (i, r["rlnRandomSubset"])
+            if int(r["rlnRandomSubset"]) != sub:
+                raise UserError(f"particle {i}: rlnRandomSubset {r['rlnRandomSubset']}, expected {sub}: "
+                                "the RELION run used another half split")
             Ri, ti = ral.ours_from_relion(*(float(r[k]) for k in ("rlnAngleRot", "rlnAngleTilt", "rlnAnglePsi",
                                                                  "rlnOriginXAngst", "rlnOriginYAngst", "rlnOriginZAngst")))
             R.append(Ri); T.append(ti)
@@ -130,16 +133,19 @@ def eman2_start(src, name, h, sel, Q, spec):
         m_ = spec.split(":", 1)[1]
         d = src / name / h / m_
         full = np.load(d / "particle_index.npy")
-        assert np.array_equal(full[:len(sel)], sel), f"{m_}'s half holds other particles"
+        if not np.array_equal(full[:len(sel)], sel):
+            raise UserError(f"{m_}'s half holds other particles")
         R_, tau = np.load(d / "final_R.npy")[:len(sel)], np.asarray(np.load(d / "final_tau.npy"), dtype=np.float64)[:len(sel)]
         m = tau.mean(0)
         return R_, tau - m, dict(start_from=spec, start_run=str(src), start_shift_mean_removed_vox=[float(x) for x in m],
                                  start_shift_median_vox=float(np.median(np.linalg.norm(tau - m, axis=1))))
     tag, it = spec.split(":")
-    assert tag == "eman2_rc", spec
+    if tag != "eman2_rc":
+        raise UserError(f"--start-from={spec}: eman2_rc:N, relion:N, relion:final or stored:METHOD")
     it = int(it)
     full = np.asarray(json.load(open(src / name / h / tag / "record.json"))["particle_index_within_cluster"])
-    assert np.array_equal(full[:len(sel)], sel), "EMAN2's half holds other particles"
+    if not np.array_equal(full[:len(sel)], sel):
+        raise UserError("EMAN2's half holds other particles")
     d = src / name / h / f"{tag}_work"
     Rf = np.load(d / f"poses_{it:02d}.npy")[:len(sel)]
     _, t = eb.poses_from(d / f"xf_{it:02d}.json", len(full))
@@ -180,6 +186,7 @@ def _options():
 OPTIONS = _options()
 
 
+@program
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -204,7 +211,8 @@ def main():
     logs = out if os.path.isabs(args["resume"]) else runs.LOGS_HOME / args["resume"]
     logs.mkdir(parents=True, exist_ok=True)
     name = args["set"]
-    assert name in SETS, name
+    if name not in SETS:
+        raise UserError(f"--set={name}: unknown set; known sets: {', '.join(SETS)}")
     want = args.get("halves", "A,B").split(",")
     cap = int(args.get("cap", CAP))
     n_half = int(args["n"]) if "n" in args else None
@@ -213,18 +221,24 @@ def main():
     if code == "stream":                                        # the GPU path with the streamed objective
         global STREAM
         STREAM, code = True, "gpu"
-    assert code == "gpu", f"--code={code}: gpu or stream (the CPU path was removed)"
-    assert "tag" in args, "--tag=NAME is needed: the half's folder is trans_<NAME>"
+    if code != "gpu":
+        raise UserError(f"--code={code}: gpu or stream (the CPU path was removed)")
+    if "tag" not in args:
+        raise UserError("--tag=NAME is needed: the half's folder is trans_<NAME>")
     folder = method + f"_{args['tag']}"
     start = args.get("start-from")                              # ours from another method's poses (see eman2_start)
-    assert start is None or not start.endswith(":chosen"), "--start-from=...:chosen was removed: give the iteration (eman2_rc:N, relion:N)"
+    if start is not None and start.endswith(":chosen"):
+        raise UserError("--start-from=...:chosen was removed: give the iteration (eman2_rc:N, relion:N)")
     src = None if start is None else (out if "start-run" not in args else runs.RESULTS_HOME / args["start-run"])
-    assert args.get("k-rule", "gold") == "gold" and args.get("k-stop", "converged") == "converged", \
-        "K is measured between halves and stops when converged (--k-rule=gold, --k-stop=converged; the other rules were removed)"
+    if not (args.get("k-rule", "gold") == "gold" and args.get("k-stop", "converged") == "converged"):
+        raise UserError("K is measured between halves and stops when converged (--k-rule=gold, --k-stop=converged; "
+                        "the other rules were removed)")
     kr_args = dict(every=int(args.get("k-update", 5)), rule="gold", stop="converged",   # rule, stop: recorded (the only ones)
                    k0=args.get("k0", "rule"))                   # rule: the ratchet's own between-halves check at the start poses;
-    assert kr_args["k0"] in ("rule", "ab"), "--k0=rule|ab"       # ab: kratchet.gold_k0 at both halves' starts, cached
-    assert n_half is None or scratch is not None, "--n is for smoke tests only"
+    if kr_args["k0"] not in ("rule", "ab"):                     # ab: kratchet.gold_k0 at both halves' starts, cached
+        raise UserError("--k0=rule|ab")
+    if not (n_half is None or scratch is not None):
+        raise UserError("--n is for smoke tests only")
     from sfsc_refine.utils import progress                     # progress.log, progress/<arm>.json, README.md and figures
     with open(logs / f"real-align_{name}_{'-'.join(want)}.log", "a", encoding="utf-8") as lf, \
             progress.Tracker(logs, run_dir=out, cap=cap, stop_rel=FAST_VARIANT["stop_rel"]) as prog:
@@ -252,7 +266,8 @@ def main():
                 kr_ = krm.KRatchet(d / "kr", kr_args["every"], sel, out / name / "relion_work", R0_all, h, out / name / f"kr_sync_{folder}",
                                    P.shape[-1], log=lambda m: print(m, flush=True))
                 if "--restart-best" in sys.argv:                # each pass continues from its best state
-                    assert kr_args["every"] > 0, "--restart-best needs --k-update > 0"
+                    if kr_args["every"] <= 0:
+                        raise UserError("--restart-best needs --k-update > 0")
                     kr_.restart_best = True
                 if "--gpu-turns" in sys.argv:                   # the two halves of the pair take turns on the GPU
                     kr_.turn = krm.GpuTurn(out / name / f"kr_sync_{folder}" / "gpu.turn", log=lambda m: print(m, flush=True))

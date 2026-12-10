@@ -31,6 +31,7 @@ import os
 import numpy as np
 
 from sfsc_refine.fsc import wedge_average as fa                  # before any output redirection: it reconfigures stdout on import
+from sfsc_refine.utils.errors import UserError
 
 
 def eman2_poses(src, c, h, k, n):
@@ -55,12 +56,15 @@ def relion_poses(src, c, h, k, idx):
     star = relion_star(src, c, k)
     opt = ral.read_star_block(star, "optics")
     px = float((opt[0] if isinstance(opt, list) else opt)["rlnImagePixelSize"])
-    assert abs(px - ral.APIX) < 1e-6, f"{star}: pixel size {px}, the import uses {ral.APIX}"
+    if not (abs(px - ral.APIX) < 1e-6):
+        raise UserError(f"{star}: pixel size {px}, the import uses {ral.APIX}")
     got = {int(r["rlnImageName"].split("/p")[-1].split(".")[0]): r for r in ral.read_star_block(star, "particles")}
     R, T = [], []
     for i in idx:
         r = got[int(i)]
-        assert int(r["rlnRandomSubset"]) == {"A": 1, "B": 2}[h], (star, i, r["rlnRandomSubset"])
+        if int(r["rlnRandomSubset"]) != {"A": 1, "B": 2}[h]:
+            raise UserError(f"{star}: particle {i} rlnRandomSubset {r['rlnRandomSubset']} is not half {h}'s "
+                            "(another half split)")
         Ri, ti = ral.ours_from_relion(*(float(r[x]) for x in ("rlnAngleRot", "rlnAngleTilt", "rlnAnglePsi",
                                                              "rlnOriginXAngst", "rlnOriginYAngst", "rlnOriginZAngst")))
         R.append(Ri)
@@ -91,6 +95,8 @@ def newest_choice(dataset, program, source, c):
         if (J.get("dataset") == dataset and J.get("program") == program and J.get("run") == source and J.get("all_iterations")
                 and x is not None and x["check"].get("pass") is True):
             cand.append((os.path.getmtime(f), p.name, x))
-    assert cand, f"no five-cluster-iter-fsc run has chosen a {program} start for {dataset} c{c} from {source} with its check passed"
+    if not cand:
+        raise UserError(f"no five-cluster-iter-fsc run has chosen a {program} start for {dataset} c{c} from {source} "
+                        "with its check passed")
     _, rn, x = max(cand)
     return rn, x
