@@ -18,14 +18,15 @@ from sfsc_refine.fsc import wedge_average as fa                  # first: it rec
 from sfsc_refine.fsc import halfmap as hs
 
 K_MIN = 5
-SPH = None
+SPHERES = {}        # the soft sphere of each box size, built once
 
 
 def k_of(P, mask, R):
-    global SPH
-    SPH = hs.soft_sphere(P.shape[-1]) if SPH is None else SPH
+    D = P.shape[-1]
+    if D not in SPHERES:
+        SPHERES[D] = hs.soft_sphere(D)
     n = len(P)
     ev = fa.wedge_average(P, mask, R, np.arange(0, n, 2))
     od = fa.wedge_average(P, mask, R, np.arange(1, n, 2))
-    f, r143, _ = hs.fsc_curve(ev, od, SPH)
+    f, r143, _ = hs.fsc_curve(ev, od, SPHERES[D])
     return max(int(r143), K_MIN), np.asarray(f)

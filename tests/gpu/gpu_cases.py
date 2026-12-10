@@ -17,7 +17,7 @@ def case(f):
 def wedge_average_and_k_rule(M):
     fa = M("sfsc_refine.fsc.wedge_average")
     c1b = M("sfsc_refine.k_selection.cutoff")
-    c1b.SPH = None
+    c1b.SPHERES.clear()
     truth = vol(15, 40, sigma=1.2)
     R = rots(8, 41)
     rng = np.random.default_rng(42)

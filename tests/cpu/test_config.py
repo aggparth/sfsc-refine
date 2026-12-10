@@ -132,3 +132,12 @@ def test_baselines_take_the_data_folder(monkeypatch):
     assert seen == ["/some/data"]
     assert ra.set_dir("ribosome_unaligned", "/d") == os.path.join("/d", os.path.basename(ra.SETS["ribosome_unaligned"]))
     assert ra.set_dir("ribosome_unaligned") == ra.SETS["ribosome_unaligned"]
+
+
+def test_sphere_caches_follow_the_box():
+    """k_selection.cutoff and fsc.register keep one soft sphere per box size (they kept the first box's for the process)."""
+    from sfsc_refine.fsc import halfmap as hs
+    from sfsc_refine.fsc import register as mt
+    a, b = mt.sph(9), mt.sph(11)
+    assert a.shape == (9, 9, 9) and b.shape == (11, 11, 11)
+    assert mt.sph(9) is a and (mt.sph(11) == hs.soft_sphere(11)).all()

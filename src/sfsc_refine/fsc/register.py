@@ -13,7 +13,7 @@ Provided:
                                            shift_volume(rotate_volume(mov, H), s) ~ ref (fsc.halfmap.best_shift, soft sphere),
                                            then the rotation refined once more from H on mov moved by H s, and the shift
                                            refitted; returns (H, s, corr, candidates of the first registration, shift corr)
-  sph(D), angle_deg(R)                     the soft sphere of box D (built once and cached in SPH), and the angle of a rotation
+  sph(D), angle_deg(R)                     the soft sphere of box D (built once per box size, in SPHERES), and the angle of a rotation
 K is the number of shells in use; the registration low-passes the maps at shell min(K + 3, 30).
 
 Conventions. Rotations use the pull convention of fsc.volume.rotate_volume, out(x) = vol(H x), and shifts that of
@@ -30,15 +30,14 @@ import numpy as np
 from sfsc_refine.fsc import wedge_average as fa                  # before any tee: it reconfigures stdout on import
 from sfsc_refine.fsc import halfmap as hs
 
-SPH = None
+SPHERES = {}        # the soft sphere of each box size, built once
 N_REFINE_FIRST = 3          # refined candidates when there is no H_init (one can keep a flipped coarse candidate)
 
 
 def sph(D):
-    global SPH
-    if SPH is None:
-        SPH = hs.soft_sphere(D)
-    return SPH
+    if D not in SPHERES:
+        SPHERES[D] = hs.soft_sphere(D)
+    return SPHERES[D]
 
 
 def angle_deg(Rm):

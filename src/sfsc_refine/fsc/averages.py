@@ -38,8 +38,6 @@ def register(A, B, K):
     """B onto A (fsc.register.register_rigid): dict with the rotation H (list), shift s, corr, H_deg."""
     from sfsc_refine.fsc import volume as fm
     from sfsc_refine.fsc import register as mt
-    if mt.SPH is not None and mt.SPH.shape != A.shape:    # mt.sph() keeps the first box's sphere; sets differ (GroEL 32, ribosome 61)
-        mt.SPH = None                                      # so reset it when the box changes
     H, s, corr, _, _ = mt.register_rigid(fm, A, B, K, None)
     return dict(H=np.asarray(H).tolist(), s=[float(x) for x in s], corr=float(corr), H_deg=mt.angle_deg(H))
 

@@ -424,8 +424,6 @@ class KRatchet:
             if self.H_reg is None:                     # the first check: fsc.averages.register (full rotation search)
                 reg = rsc.register(MA, MB, Kr)
             else:                                      # later checks: refined from the previous check's rotation (the halves drift slowly)
-                if mt.SPH is not None and mt.SPH.shape != MA.shape:
-                    mt.SPH = None
                 H, s_, corr, _, _ = mt.register_rigid(fm, MA, MB, Kr, np.asarray(self.H_reg))
                 reg = dict(H=np.asarray(H).tolist(), s=[float(x) for x in s_], corr=float(corr), H_deg=mt.angle_deg(H))
         self.H_reg = reg["H"]

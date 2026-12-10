@@ -158,7 +158,7 @@ def registration_and_averages(M):
     rsc = M("sfsc_refine.fsc.averages")
     rs = M("sfsc_refine.relion.score")
     mt = M("sfsc_refine.fsc.register")
-    mt.SPH = None
+    mt.SPHERES.clear()
     A = vol(17, 50, sigma=1.3)
     H = rots(1, 51)[0]
     fm = M("sfsc_refine.fsc.volume")
