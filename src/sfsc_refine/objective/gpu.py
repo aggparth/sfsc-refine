@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GPU-resident evaluation of the SFSC objective and its analytic gradient.
 
-Maximises J = sum_r g(eta_r) over the shells r in SHELLS (default 1-45; shell 0, the DC voxel, is excluded) with respect to a
+Maximises J = sum_r g(eta_r) over the shells r in SHELLS (1..K, set for each pass by optimise.passes.run_pass; shell 0, the DC voxel, is excluded) with respect to a
 rotation R_i and a shift tau_i per particle, by gradient ascent with Adam (adaptive moment estimation) on SO(3) x R^3. Here
 eta_r is the per-shell signal-to-noise ratio of `objective.shell_sfsc` and zeta_r = eta_r / (2 + eta_r) the Fourier shell
 correlation (FSC) it implies, the shell-wise SFSC; g(eta) = zeta by default.
@@ -9,7 +9,7 @@ The module provides `Objective` (value and gradient), `GpuRotator`, the Adam ste
 projection (`gauge_project`) and the driver `run`.
 
 Particle memory
-  Everything is kept on the GPU in float64: `GpuRotator` prepares every particle's spline coefficients once and keeps them,
+  Everything is kept on the GPU (float64; the wedge weights float32): `GpuRotator` prepares every particle's spline coefficients once and keeps them,
   ((2D)^3 x 8 bytes per particle), and the rotated particles and the wedge weights of all n particles stay on the GPU between the
   evaluation and the gradient. The gradient is evaluated in batches of GBATCH particles and stays on the GPU until one copy at the
   end. `Objective.release_gpu` and `rebuild_gpu` free and rebuild the coefficients, so that two objectives can take turns on one
@@ -79,7 +79,7 @@ Update (`run`)
              fingerprint (particles, shells, switches) continues from it, recomputing the gradient at the saved poses.
   Each accepted step writes algorithm_logs.json in outdir with J, the poses, the mean step, and the diagnostics: the gauge share
   of the raw gradient |sum g| / sum |g|, the common part of the step before and after projection, and J over shells 1-K and
-  K+1-45 separately.
+  over the shells above K (J_above_K) separately.
 
 Was: sfsc_gpu.py.
 """
@@ -977,10 +977,10 @@ def run(P, mask, R_start, outdir, maxIter=100, maxRejectStreak=20, mask_kind=MAS
                            mean_rotation_angle_deg=float(oc.angle_deg(R).mean()),
                            mean_grad_rot=float(np.linalg.norm(g, axis=1).mean()),
                            # diagnostics: gauge share of the raw gradient this step used; common part of the step
-                           # before / after projection (deg); J over the objective's shells and over the rest of 1-45
+                           # before / after projection (deg); J over the objective's shells and over the shells above K
                            gauge_grad=gauge, step_common_deg=math.degrees(common),
                            step_common_after_deg=math.degrees(float(np.linalg.norm(step.mean(0)))),
-                           J_1_K=float(z[SHELLS[0]:SHELLS[1]].sum()), J_K1_45=float(z[SHELLS[1]:46].sum()))
+                           J_1_K=float(z[SHELLS[0]:SHELLS[1]].sum()), J_above_K=float(z[SHELLS[1]:].sum()))
             if prior is not None:                     # J and the prior penalty apart
                 logs[k].update(J=float(Jn), prior_penalty=float(Pn))
             if trans:                             # the shifts, their step and the gauge diagnostics

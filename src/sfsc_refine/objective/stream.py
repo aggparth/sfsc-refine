@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GPU evaluation of the SFSC objective and its analytic gradient, with the particles streamed through the GPU.
 
-Maximises J = sum_r g(eta_r) over the shells r in SHELLS (default 1-45; shell 0, the DC voxel, is excluded) with respect to a
+Maximises J = sum_r g(eta_r) over the shells r in SHELLS (1..K, set for each pass by optimise.passes.run_pass; shell 0, the DC voxel, is excluded) with respect to a
 rotation R_i and a shift tau_i per particle, by gradient ascent with Adam (adaptive moment estimation) on SO(3) x R^3. Here
 eta_r is the per-shell signal-to-noise ratio of `objective.shell_sfsc` and zeta_r = eta_r / (2 + eta_r) the Fourier shell
 correlation (FSC) it implies, the shell-wise SFSC; g(eta) = zeta by default.
@@ -16,8 +16,9 @@ Particle memory
   `Objective.evaluate` accumulates the sums over stream batches of SBATCH particles (a multiple of the sums' batch size, 5):
   each batch is rotated, masked, added to the sums and dropped. The gradient is evaluated in batches of GBATCH particles, each
   rotated and masked again at the same poses. The additions happen in a fixed order, so the sums, J and the gradient do not depend
-  on SBATCH, GBATCH or the cache. GPU memory is one particle's coefficients plus SBATCH rotated particles and masks, not n of
-  each.
+  on SBATCH, GBATCH or the cache. GPU memory is one particle's coefficients plus SBATCH rotated particles and masks (not n of
+  each), plus the gradient's working arrays for GBATCH particles (the largest of these at GBATCH 8, counted from the arrays),
+  plus the coefficient cache.
 
 Objective (per Fourier voxel xi, with the sphered particle u_i rotated by R_i, F_i its transform, w_i the wedge weight)
   rotation   the particle is multiplied by a soft sphere (raised-cosine edge starting at SPHERE_FRAC of D/2), zero-padded in
@@ -89,7 +90,7 @@ Update (`run`)
              fingerprint (particles, shells, switches) continues from it, recomputing the gradient at the saved poses.
   Each accepted step writes algorithm_logs.json in outdir with J, the poses, the mean step, and the diagnostics: the gauge share
   of the raw gradient |sum g| / sum |g|, the common part of the step before and after projection, and J over shells 1-K and
-  K+1-45 separately.
+  over the shells above K (J_above_K) separately.
 
 Was: sfsc_stream.py.
 """
@@ -1184,10 +1185,10 @@ def run(P, mask, R_start, outdir, maxIter=100, maxRejectStreak=20, mask_kind=MAS
                            mean_rotation_angle_deg=float(oc.angle_deg(R).mean()),
                            mean_grad_rot=float(np.linalg.norm(g, axis=1).mean()),
                            # diagnostics: gauge share of the raw gradient this step used; common part of the step
-                           # before / after projection (deg); J over the objective's shells and over the rest of 1-45
+                           # before / after projection (deg); J over the objective's shells and over the shells above K
                            gauge_grad=gauge, step_common_deg=math.degrees(common),
                            step_common_after_deg=math.degrees(float(np.linalg.norm(step.mean(0)))),
-                           J_1_K=float(z[SHELLS[0]:SHELLS[1]].sum()), J_K1_45=float(z[SHELLS[1]:46].sum()))
+                           J_1_K=float(z[SHELLS[0]:SHELLS[1]].sum()), J_above_K=float(z[SHELLS[1]:].sum()))
             if prior is not None:                     # J and the prior penalty apart
                 logs[k].update(J=float(Jn), prior_penalty=float(Pn))
             if trans:                             # the shifts, their step and the gauge diagnostics

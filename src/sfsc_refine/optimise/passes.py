@@ -108,9 +108,9 @@ RB_FALL = 0.3
 
 def restart_pick(kr, ps, R, tau, start, outdir, log=print):
     """At the end of pass ps, the state this half continues from, by the keep-best rule over its own
-    checks of the pass: candidates = each window's median check (median of 5 consecutive first 0.143 crossings of the between-halves
-    checks; the median's check, the latest on ties) and the pass start; kept = the largest crossing, the earlier on ties. Fewer than 5
-    checks in the pass: the pass's end state. Restores the kept poses and K (and weights) into kr; the pass's end state is written to
+    checks of the pass: candidates = each window's median check (median of RB_WINDOW consecutive first 0.143 crossings of the
+    between-halves checks; the median's check, the latest on ties) and the pass start; kept = the largest crossing, the earlier on
+    ties. Fewer than RB_WINDOW checks in the pass: the pass's end state. Restores the kept poses and K (and weights) into kr; the pass's end state is written to
     <pass>/last_state.npz. Returns (R, tau, record)."""
     import statistics
     qs = sorted(q for q, s_ in kr.snaps.items() if s_["pass_"] == ps)
@@ -129,7 +129,7 @@ def restart_pick(kr, ps, R, tau, start, outdir, log=print):
         k = max(q for q in win if kr.xs[q] == m)
         cands.append((float(m), qs.index(k), k))
     best = max(cands, key=lambda c: (c[0], -c[1]))
-    last_med = cands[-1][0]                            # the median of the pass's last 5 checks
+    last_med = cands[-1][0]                            # the median of the pass's last RB_WINDOW checks
     if best[0] - last_med <= RB_FALL:                  # in a pass still rising the median lags the last check by
         rec.update(kept="last", reason=f"no fall: best median {best[0]:.2f} - last median {last_med:.2f} <= {RB_FALL}",   # ~2 checks,
                    x_kept=float(kr.xs[qs[-1]]), x_best_median=best[0], x_last_median=last_med, K_kept=int(kr.K))   # so the end stays

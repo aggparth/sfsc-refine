@@ -22,7 +22,7 @@ def rotation_matrix_axis(dim, theta):
     elif dim == 2:        # z-axis
         rm = N.array(  [[math.cos(theta), -math.sin(theta), 0.0], [math.sin(theta), math.cos(theta), 0.0], [0.0, 0.0, 1.0]]  )
     else:
-        raise    
+        raise ValueError(f"dim must be 0, 1 or 2, not {dim}")
     
     return rm
 
