@@ -1,0 +1,263 @@
+{
+ "GPU_PARTICLE": 75.858,
+ "GPU_GBATCH": 266.678,
+ "GPU_FIXED": 476.237,
+ "STREAM_SBATCH": 0.351,
+ "STREAM_GBATCH": 266.705,
+ "STREAM_FIXED": 536.809,
+ "WVOL_SBATCH": 0.0,
+ "CONTEXT_GB": 0.182,
+ "COEF_measured": 64.0,
+ "max_relative_error": {
+  "gpu": 0.06084005762379511,
+  "stream": 0.04481687112382106
+ },
+ "measured_on": "NVIDIA GeForce RTX 4070 SUPER, CuPy 13.6.0, commit 6316c20, 2026-12-10",
+ "seconds": 25,
+ "steps_per_measurement": 3,
+ "measurements": {
+  "gpu": [
+   {
+    "D": 25,
+    "n": 8,
+    "gbatch": 2,
+    "peak_bytes": 24906752
+   },
+   {
+    "D": 25,
+    "n": 8,
+    "gbatch": 8,
+    "peak_bytes": 49658880
+   },
+   {
+    "D": 25,
+    "n": 16,
+    "gbatch": 2,
+    "peak_bytes": 34406912
+   },
+   {
+    "D": 25,
+    "n": 16,
+    "gbatch": 8,
+    "peak_bytes": 60033536
+   },
+   {
+    "D": 25,
+    "n": 32,
+    "gbatch": 2,
+    "peak_bytes": 53407744
+   },
+   {
+    "D": 25,
+    "n": 32,
+    "gbatch": 8,
+    "peak_bytes": 79034368
+   },
+   {
+    "D": 41,
+    "n": 8,
+    "gbatch": 2,
+    "peak_bytes": 118625280
+   },
+   {
+    "D": 41,
+    "n": 8,
+    "gbatch": 8,
+    "peak_bytes": 218975744
+   },
+   {
+    "D": 41,
+    "n": 16,
+    "gbatch": 2,
+    "peak_bytes": 151707136
+   },
+   {
+    "D": 41,
+    "n": 16,
+    "gbatch": 8,
+    "peak_bytes": 264739328
+   },
+   {
+    "D": 41,
+    "n": 32,
+    "gbatch": 2,
+    "peak_bytes": 235515904
+   },
+   {
+    "D": 41,
+    "n": 32,
+    "gbatch": 8,
+    "peak_bytes": 348548096
+   }
+  ],
+  "stream": [
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 1,
+    "peak_bytes": 13031936
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 4,
+    "peak_bytes": 24283136
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 8,
+    "peak_bytes": 42159616
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 1,
+    "peak_bytes": 13031936
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 4,
+    "peak_bytes": 24283136
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 8,
+    "peak_bytes": 42159616
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 1,
+    "peak_bytes": 13258752
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 4,
+    "peak_bytes": 24283136
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 8,
+    "peak_bytes": 42159616
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 1,
+    "peak_bytes": 57420800
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 4,
+    "peak_bytes": 107046912
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 8,
+    "peak_bytes": 185894400
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 1,
+    "peak_bytes": 57420800
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 4,
+    "peak_bytes": 107046912
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 8,
+    "peak_bytes": 185894400
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 1,
+    "peak_bytes": 58451456
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 4,
+    "peak_bytes": 107046912
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 8,
+    "peak_bytes": 185894400
+   }
+  ],
+  "wvol": [
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 4,
+    "peak_bytes": 83749888
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 4,
+    "peak_bytes": 83749888
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 4,
+    "peak_bytes": 83749888
+   }
+  ],
+  "cache": [
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 4,
+    "cached": 0,
+    "peak_bytes": 107046912
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 4,
+    "cached": 20,
+    "peak_bytes": 195266048
+   }
+  ]
+ }
+}
