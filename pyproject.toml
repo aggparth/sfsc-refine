@@ -35,6 +35,8 @@ sfsc-relion-prepare = "sfsc_refine.relion.prepare:main"
 # RELION: scoring, and SFSC as a RELION 5 External job
 sfsc-relion-score = "sfsc_refine.relion.score:main"
 sfsc-relion-external = "sfsc_refine.relion.external_job:main"
+# How a run uses this machine (advisory): GPU-resident or streamed, halves together or taking turns, batches, caches
+sfsc-plan = "sfsc_refine.plan:main"
 # Chlamydomonas (EMPIAR-11830) RELION 5 pipeline
 sfsc-chlamy-prepare = "sfsc_refine.pipelines.chlamy.prepare:main"
 sfsc-chlamy-pipeline = "sfsc_refine.pipelines.chlamy.pipeline:main"

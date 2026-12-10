@@ -50,6 +50,9 @@ TEXT = {
     "relion_score_local": "0",                           # 1: relion.score runs RELION on this machine even with relion_host set
     "stream_cache_gb": "0",                              # GiB of particle coefficients objective.stream keeps on the GPU (0: none)
     "njobs": None,                                       # CPU threads of the rotation pools (unset: each caller's own number)
+    "gpu_memory_gb": None,                               # GiB of each GPU this project may use (unset: the free memory)
+    "ram_gb": None,                                      # GiB of host memory it may use (unset: the available memory)
+    "cores": None,                                       # CPU cores it may use (unset: as detected)
 }
 # Earlier names of settings, still read (with a message): environment variable -> setting.
 OLD_ENV = {"RELION_SCORE_LOCAL": "relion_score_local"}

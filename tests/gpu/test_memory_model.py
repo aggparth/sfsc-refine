@@ -1,0 +1,49 @@
+"""GPU test of the planner's memory model (sfsc_refine.plan.footprint) against measured peaks.
+
+With a calibration file (src/sfsc_refine/memory_calibration.json, made by tests/gpu/calibrate_memory.py on this kind of GPU),
+the model's estimate for three cases outside the calibration grid (box 33; gpu with 24 particles, gradient batch 4; stream with
+evaluation batch 15, gradient batch 2, with and without weight volumes) must be within 15 % of the peak of CuPy's memory pool
+measured the same way as in the calibration. The planner's margin is 10 % (20 % on WSL2); an estimate off by more than 15 %
+means the calibration is stale or the model's form is wrong. Skipped without CuPy, a CUDA device or a calibration file.
+"""
+import os
+import sys
+
+import pytest
+
+cp = pytest.importorskip("cupy")
+try:
+    if cp.cuda.runtime.getDeviceCount() < 1:
+        pytest.skip("no CUDA device", allow_module_level=True)
+except Exception:                                            # no driver
+    pytest.skip("no CUDA device", allow_module_level=True)
+
+from sfsc_refine import plan as pl                           # noqa: E402
+
+if not os.path.exists(pl.CALIBRATION):
+    pytest.skip("no memory_calibration.json (run tests/gpu/calibrate_memory.py)", allow_module_level=True)
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import calibrate_memory as cm                                # noqa: E402
+
+CASES = [
+    dict(code="gpu", D=33, n=24, gbatch=4),
+    dict(code="stream", D=33, n=40, gbatch=2, sbatch=15),
+    dict(code="stream", D=33, n=40, gbatch=2, sbatch=15, wvol=True),
+]
+
+
+@pytest.fixture(scope="module")
+def peak():
+    p = cm.PeakPool(cp)
+    yield p
+    p.close()
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda c: f"{c['code']}{'-wvol' if c.get('wvol') else ''}")
+def test_footprint_within_15_percent(peak, case):
+    c = dict(case)
+    code, D, n, g = c.pop("code"), c.pop("D"), c.pop("n"), c.pop("gbatch")
+    measured = cm.measure(peak, code, D, n, g, **c)
+    est = pl.footprint(code, n, D, gbatch=g, sbatch=c.get("sbatch", 40), wvol_box=D - 1 if c.get("wvol") else None)
+    assert abs(est - measured) <= 0.15 * measured, f"estimate {est / 2 ** 20:.1f} MiB, measured {measured / 2 ** 20:.1f} MiB"

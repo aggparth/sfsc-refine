@@ -286,6 +286,8 @@ def main():
             f"available {avail:.1f} GB; kept free {margin:.0f} GB")
         assert avail - need >= margin, f"not enough memory: need ~{need:.1f} GB + {margin:.0f} GB free, available {avail:.1f} GB"
         rec.update(px=px, relion_box=s, box=D, k_settings=ks, ram_need_gb=round(need, 1))
+        from sfsc_refine import plan as pl                      # advisory: the machine and the plan, in <o>/plan.json
+        pl.record(out, pl.Problem(nh, D, wvol_box=s, together=ks["dynamic"], host_float32=True), log=log)
         if "k" in a:
             K, kinfo = int(a["k"]), dict(K=int(a["k"]), rule="--k")
         else:                                                   # starting K between halves (kratchet.gold_k0), cached in <o>/k0ab.json

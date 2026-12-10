@@ -241,6 +241,8 @@ def main():
                 d.mkdir(parents=True, exist_ok=True)
                 if scratch is None:                         # this invocation's code, in the arm folder (see oc.write_arm_provenance)
                     oc.write_arm_provenance(str(d), prov_files, dict(arm=key))
+                from sfsc_refine import plan as pl          # advisory: the machine and the plan, in plan.json
+                pl.record(d, pl.Problem(len(sel), P.shape[-1]), log=lambda m: print(m, flush=True))
                 print(f"[{key}] {len(sel)} particles, start {time.strftime('%H:%M')}", flush=True)
                 t0 = time.time()
                 R0h, tau0, sinfo = (R0_all[sel], None, {}) if start is None else eman2_start(src, name, h, sel, R0_all, start)

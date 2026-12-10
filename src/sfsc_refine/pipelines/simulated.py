@@ -171,6 +171,8 @@ def main():
                         shutil.rmtree(d)
                     d.mkdir(parents=True, exist_ok=True)
                     oc.write_arm_provenance(str(d), prov_files, dict(arm=key, dataset=dataset))   # this invocation's code
+                    from sfsc_refine import plan as pl      # advisory: the machine and the plan, in plan.json
+                    pl.record(d, pl.Problem(len(sel), P.shape[-1]), log=lambda m: print(m, flush=True))
                     R0, tau0, sinfo = start_poses(dataset, start, source, c, h, idx)
                     R0, tau0 = R0[:len(sel)], tau0[:len(sel)]
                     print(f"[{key}] {len(sel)} particles, start {time.strftime('%H:%M')}" + ("; resuming from a checkpoint" if resumable else "")
