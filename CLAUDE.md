@@ -30,11 +30,13 @@ machine, and how the student wants you to work. Details are in README.md and doc
 - Package against the research code (10 Dec): the package's runs of two research commands (unaligned ribosome; simulated
   10 degree cone) followed the research runs (first steps within 1e-13 relative); the record stays with the research
   repository. The GPU code is also checked against an independent NumPy evaluation and finite differences (tests/gpu).
-- New since the first published version: the machine profile and planner (`sfsc-plan`; advisory: runs write plan.json and
-  keep their own settings); the memory model calibrated on the RTX 4070 SUPER (src/sfsc_refine/memory_calibration.json; on
-  another GPU run tests/gpu/calibrate_memory.py first); progress files and `sfsc-watch`; one name per term (`--start`,
-  `--starting-k`, `--dynamic-k-every`; External job labels `--starting_k`, `--dynamic_k_every`; old spellings still work;
-  arm folders sfsc_<tag>); the CPU path and the experiment options the final method does not use removed.
+- New since the first published version: the machine profile and planner (`sfsc-plan`; since phase 3 step 3 it chooses
+  how runs use the GPU, below); the memory model calibrated per GPU model
+  (src/sfsc_refine/memory_calibration/<gpu>.json: RTX 4070 SUPER and RTX 3090; on another GPU run
+  tests/gpu/calibrate_memory.py first; without a file the planner uses the largest coefficients of the calibrated
+  models, the most cautious choice, not a measurement); progress files and `sfsc-watch`; one name per term (`--start`,
+  `--starting-k`, `--dynamic-k-every`; External job labels `--starting_k`, `--dynamic_k_every`; old spellings still
+  work; arm folders sfsc_<tag>); the CPU path and the experiment options the final method does not use removed.
 - Fixed on 10 Dec: with `--code=stream` (real-data and simulated pipelines) a rise of K inside a pass took effect only from
   the next pass. The External job was never affected (it had its own fix), so the Chlamydomonas runs are not affected.
 - Done 11 Dec (phase 3 step 1): run settings travel with the objective (`objective.settings.RunSettings`: shells, batch
@@ -48,9 +50,15 @@ machine, and how the student wants you to work. Details are in README.md and doc
   grad_fields "stored", SHELL_W. Numbers unchanged (RTX 3090 before/after within run-to-run noise), checkpoints of
   earlier code resume, peak GPU memory 0.3 MiB lower on the test cases. Run provenance now lists objective/core.py and
   objective/settings.py.
-- Planned, not done (the student agreed 10 Dec; tell each step before starting it): the planner choosing how to run by
-  default (`--code=auto`, with memory calibration per GPU); a half stopping within 15 min when its partner has died;
-  RELION through one helper without a shell.
+- Done 11 Dec (phase 3 step 3): the planner chooses how to run by default. Pipelines: `--code=auto` (default) picks the
+  objective (gpu or stream), the batches, the stream cache and whether the halves take turns; the two halves of a pair share
+  one plan (pair_plan.json in the pair's sync folder, written by the first half); a resumed half keeps its checkpoint's
+  objective; `--code=gpu|stream` and `--gpu-turns` force the earlier behaviour exactly (gradient batch 8, stream batch 40, no
+  cache). External job: without `--sbatch`/`--gbatch` the planner chooses batches and cache (run_plan.json); either option
+  forces the earlier batches. Every arm writes plan.json (what was used, and what the planner would choose now). The score and
+  gradients do not depend on the batches or cache (tests/gpu, RTX 3090: every planner setting within 6e-16 relative).
+- Planned, not done (the student agreed 10 Dec; tell each step before starting it): a half stopping within 15 min when its
+  partner has died; RELION through one helper without a shell.
 - Chlamydomonas: the RELION 5 pipeline (docs/data.md, "Chlamydomonas") was run on the old machines to bin-2
   pseudo-subtomograms (box 144, 3.82 Å per voxel, five tomograms: tomo24, 34, 35, 37, 50). The full run of ours as an
   External job on them was in progress on the old machine on 10 Dec: pass 1, about 190 accepted steps per half after
@@ -115,7 +123,11 @@ inside my folder; I cannot do system-level stuff"). Ask for the path of the stud
 6. **Full run**: the same command without `--cap` and `--max_passes` (defaults: 3000 accepted steps per pass, 3 passes,
    starting K and Dynamic K between halves, the halves taking turns on the GPU). On the old machine (RTX 3090, 24 GB,
    sbatch 10, gbatch 8) pass 1 took about 18 min per accepted step (191 steps in 57.7 h). This GPU has far more memory, so
-   larger `--sbatch`/`--gbatch` may be faster; choose them from the timing run, and keep `--ram_margin` for system memory.
+   larger batches may be faster: without `--sbatch` and `--gbatch` the planner chooses batches and the stream cache from the
+   GPU's free memory (run_plan.json records the choice). The GB300 has no memory calibration file, so the planner uses the
+   largest coefficients of the calibrated GPUs; run tests/gpu/calibrate_memory.py there first if allowed. The machine is
+   shared: cap what the job may use with the setting gpu_memory_gb (environment SFSC_GPU_MEMORY_GB), or the cache may take
+   most of the free GPU memory. Keep `--ram_margin` for system memory.
 
 ## 4. How the student wants you to work
 
