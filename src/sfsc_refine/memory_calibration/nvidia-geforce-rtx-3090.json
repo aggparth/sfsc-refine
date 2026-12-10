@@ -1,0 +1,479 @@
+{
+ "GPU_PARTICLE": 75.859,
+ "GPU_GBATCH": 336.014,
+ "GPU_FIXED": 681.612,
+ "STREAM_FLOOR": 1121.013,
+ "STREAM_EVAL_FIXED": 636.603,
+ "STREAM_EVAL_SBATCH": 17.495,
+ "STREAM_GRAD_FIXED": 625.654,
+ "STREAM_GRAD_GBATCH": 350.013,
+ "STREAM_WVOL_FLOOR": 1026.597,
+ "STREAM_WVOL_EVAL_FIXED": 801.421,
+ "STREAM_WVOL_EVAL_SBATCH": 16.001,
+ "STREAM_WVOL_GRAD_FIXED": 530.585,
+ "STREAM_WVOL_GRAD_GBATCH": 289.009,
+ "CONTEXT_GB": 0.575,
+ "COEF_measured": 64.0,
+ "max_relative_error": {
+  "gpu": 0.012887798647513281
+ },
+ "streamed_fit": {
+  "fft_work_counted": 128.0,
+  "stream": {
+   "factor": 1.0,
+   "min": 0.0372,
+   "max": 0.122,
+   "fft_work_measured": {
+    "25": 0.0,
+    "41": 2.2866165693436755e-09
+   }
+  },
+  "stream_wvol": {
+   "factor": 1.0,
+   "min": 0.0449,
+   "max": 0.1252,
+   "fft_work_measured": {
+    "25": 0.0,
+    "41": 3.045575353255795e-12
+   }
+  }
+ },
+ "measured_on": "NVIDIA GeForce RTX 3090, CuPy 13.6.0, commit 5896b79, 2026-12-11",
+ "seconds": 77,
+ "steps_per_measurement": 3,
+ "measurements": {
+  "gpu": [
+   {
+    "D": 25,
+    "n": 8,
+    "gbatch": 2,
+    "peak_bytes": 31032832
+   },
+   {
+    "D": 25,
+    "n": 8,
+    "gbatch": 8,
+    "peak_bytes": 61785088
+   },
+   {
+    "D": 25,
+    "n": 16,
+    "gbatch": 2,
+    "peak_bytes": 40033280
+   },
+   {
+    "D": 25,
+    "n": 16,
+    "gbatch": 8,
+    "peak_bytes": 71660032
+   },
+   {
+    "D": 25,
+    "n": 32,
+    "gbatch": 2,
+    "peak_bytes": 58783744
+   },
+   {
+    "D": 25,
+    "n": 32,
+    "gbatch": 8,
+    "peak_bytes": 90910720
+   },
+   {
+    "D": 41,
+    "n": 8,
+    "gbatch": 2,
+    "peak_bytes": 136821248
+   },
+   {
+    "D": 41,
+    "n": 8,
+    "gbatch": 8,
+    "peak_bytes": 272459776
+   },
+   {
+    "D": 41,
+    "n": 16,
+    "gbatch": 2,
+    "peak_bytes": 176519680
+   },
+   {
+    "D": 41,
+    "n": 16,
+    "gbatch": 8,
+    "peak_bytes": 316017664
+   },
+   {
+    "D": 41,
+    "n": 32,
+    "gbatch": 2,
+    "peak_bytes": 259225600
+   },
+   {
+    "D": 41,
+    "n": 32,
+    "gbatch": 8,
+    "peak_bytes": 400929280
+   }
+  ],
+  "stream": [
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 1,
+    "peak_bytes": 17408000
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 4,
+    "peak_bytes": 31659520
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 8,
+    "peak_bytes": 53535744
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 1,
+    "peak_bytes": 17408000
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 4,
+    "peak_bytes": 31659520
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 8,
+    "peak_bytes": 53535744
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 1,
+    "peak_bytes": 17760256
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 4,
+    "peak_bytes": 31659520
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 8,
+    "peak_bytes": 53535744
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 40,
+    "gbatch": 1,
+    "peak_bytes": 20885504
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 40,
+    "gbatch": 4,
+    "peak_bytes": 31659520
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 40,
+    "gbatch": 8,
+    "peak_bytes": 53535744
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 1,
+    "peak_bytes": 76719616
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 4,
+    "peak_bytes": 139578880
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 8,
+    "peak_bytes": 236069888
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 1,
+    "peak_bytes": 76719616
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 4,
+    "peak_bytes": 139578880
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 8,
+    "peak_bytes": 236069888
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 1,
+    "peak_bytes": 78301696
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 4,
+    "peak_bytes": 139578880
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 8,
+    "peak_bytes": 236069888
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 40,
+    "gbatch": 1,
+    "peak_bytes": 92085760
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 40,
+    "gbatch": 4,
+    "peak_bytes": 139578880
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 40,
+    "gbatch": 8,
+    "peak_bytes": 236069888
+   }
+  ],
+  "wvol": [
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 1,
+    "peak_bytes": 16047616
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 4,
+    "peak_bytes": 26360320
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 8,
+    "peak_bytes": 44423680
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 1,
+    "peak_bytes": 16047616
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 4,
+    "peak_bytes": 26360320
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 8,
+    "peak_bytes": 44423680
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 1,
+    "peak_bytes": 17527296
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 4,
+    "peak_bytes": 26360320
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 8,
+    "peak_bytes": 44423680
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 40,
+    "gbatch": 1,
+    "peak_bytes": 22527488
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 40,
+    "gbatch": 4,
+    "peak_bytes": 26360320
+   },
+   {
+    "D": 25,
+    "n": 40,
+    "sbatch": 40,
+    "gbatch": 8,
+    "peak_bytes": 44423680
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 1,
+    "peak_bytes": 70723072
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 4,
+    "peak_bytes": 116212736
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 5,
+    "gbatch": 8,
+    "peak_bytes": 195886080
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 1,
+    "peak_bytes": 70723072
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 4,
+    "peak_bytes": 116212736
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 8,
+    "peak_bytes": 195886080
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 1,
+    "peak_bytes": 77267968
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 4,
+    "peak_bytes": 116212736
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 20,
+    "gbatch": 8,
+    "peak_bytes": 195886080
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 40,
+    "gbatch": 1,
+    "peak_bytes": 99322880
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 40,
+    "gbatch": 4,
+    "peak_bytes": 116212736
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 40,
+    "gbatch": 8,
+    "peak_bytes": 195886080
+   }
+  ],
+  "cache": [
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 4,
+    "cached": 0,
+    "peak_bytes": 139578880
+   },
+   {
+    "D": 41,
+    "n": 40,
+    "sbatch": 10,
+    "gbatch": 4,
+    "cached": 20,
+    "peak_bytes": 227798016
+   }
+  ]
+ },
+ "gpu": "NVIDIA GeForce RTX 3090"
+}
