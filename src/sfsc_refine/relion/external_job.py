@@ -15,7 +15,8 @@ What it does:
        below 0.143, as our shell on our odd box;
        Dynamic K between halves: every 5 accepted steps the same FSC at the current poses of both halves, K <- max(K, K_new), and
        once more whenever the optimiser stops (a rise cancels the stop) (`k_selection.kratchet.KRatchet`).
-     The two halves run as two processes (each waits for the other at every check) that take turns on the GPU.
+     The two halves run as two processes (each waits for the other at every check) that take turns on the GPU (the planner's
+     choice for two streamed halves; --gpu_turns 0 | 1 forces it).
      Other options: --dynamic_k_every 0 (K0 kept for the whole run; the halves then run one after the other), --k N (a fixed
      K). The log calls the halves "half A (RELION half 1)" and "half B (RELION half 2)".
   3. each half on the GPU with the streamed objective in weight-volume mode (`objective.stream`, RunSettings.weight_volumes):
@@ -23,11 +24,14 @@ What it does:
   4. writes <o>/particles.star (the input star with the six pose columns replaced), <o>/optimisation_set.star (when the input has
      one next to it or --opt_set is given), RELION_OUTPUT_NODES.star, and RELION_JOB_EXIT_SUCCESS (or _FAILURE with the error in
      <o>/run.err); <o>/ours_external.json records the settings, K (and Dynamic K's history), steps and the code version.
-Optional labels: --cap (accepted-step ceiling per pass, 3000) --max_passes (3) --sbatch (40) --gbatch (8) --weps (1e-3) --opt_set (path)
-(GPU memory per half is set by the batches, not by the particle count: each particle in a batch holds its spline coefficients,
-(2D)^3 float64 = 195 MB at D = 145; measured: --sbatch 40 > 11 GB, --sbatch 10 --gbatch 8 ~9.2 GB at D = 145)
+Batches and the coefficient cache: chosen by the planner for this GPU (sfsc_refine.plan; since 11 Dec 2026; logged as "[plan]" in
+run.out and kept in <o>/plan.json and <o>/run_plan.json, which the halves read); --sbatch (evaluation batch, a multiple of 5)
+or --gbatch (gradient batch) forces the batches used before (40 and 8 unless given) with the cache from the setting
+stream_cache_gb. None of these changes a number. On a shared GPU the planner uses the free memory it finds at the start, much
+of it for the cache; the setting gpu_memory_gb caps what it may use.
+Optional labels: --cap (accepted-step ceiling per pass, 3000) --max_passes (3) --sbatch --gbatch --weps (1e-3) --opt_set (path)
 --starting_k (between_halves; the only choice) --dynamic_k_every (accepted steps between K checks, 5; 0 = K0 fixed) --gpu_turns
-(1 | 0; 1) --ram_margin (GB left free, 26) --k (fixed K instead) --halves (1,2 or one of them, for tests; only without Dynamic K).
+(1 | 0; as planned, 1 for two streamed halves) --ram_margin (GB left free, 26) --k (fixed K instead) --halves (1,2 or one of them, for tests; only without Dynamic K).
 Old labels still work, with a note in run.out: --k0 ab (now --starting_k between_halves), --k_update (--dynamic_k_every).
 """
 import json
@@ -109,7 +113,7 @@ def settings(a):
     if a.get("starting_k", "between_halves") != "between_halves":
         raise UserError(f"--starting_k {a['starting_k']}: only between_halves")
     k = dict(k0="ab", every=int(a.get("dynamic_k_every", 5)), rule="gold", stop="converged",   # k0, rule, stop: recorded as
-             gpu_turns=a.get("gpu_turns", "1") == "1")                                      # before the labels were renamed
+             gpu_turns=None if "gpu_turns" not in a else a["gpu_turns"] == "1")            # before; turns: None = as planned
     if not (a.get("k_stop", "converged") == "converged" and "k_saturate" not in a):
         raise UserError("--k_stop count and --k_saturate were removed: Dynamic K stops only where the poses have converged")
     k["dynamic"] = "k" not in a and k["every"] > 0
@@ -179,18 +183,43 @@ def load_half(ps, sel, D, s):
     return P, W
 
 
-def stream_settings(a, s, W):
-    """One half's run settings (objective.settings.RunSettings): particles per stream batch; particles per gradient batch (memory
-    only; each particle's gradient is computed on its own, so the values do not change); the weight volumes W on RELION's even
-    box s (scale s / (s + 1)) and their threshold; the particles float32 on the host (no float64 copy). Until 11 Dec 2026 these
-    were set on objective.stream and optimise.passes, and K on objective.stream by StreamRatchet; KRatchet now sets the running
-    objective's shells itself."""
+def run_choice(a, ks, problem, machine=None, log=print):
+    """The batches, cache and GPU turns of both halves (plan.RunChoice; the objective is always the streamed one, for the weight
+    volumes): --sbatch or --gbatch forces the batches used before 11 Dec 2026 (40 and 8 unless given; cache from the setting
+    stream_cache_gb); otherwise the planner's (plan.choose). --gpu_turns forces the turns either way."""
+    from sfsc_refine import plan as pl
+    if "sbatch" in a or "gbatch" in a:
+        return pl.RunChoice("stream", ks["gpu_turns"] is not False, int(a.get("gbatch", 8)), int(a.get("sbatch", 40)), None,
+                            source="--sbatch / --gbatch" + ("" if ks["gpu_turns"] is None else ", --gpu_turns"))
+    try:
+        ch = pl.choose("auto", problem, turns=ks["gpu_turns"], machine=machine, log=log)
+    except UserError as e:                                      # the job's own way to force the batches
+        raise UserError(str(e).split("\n(give --code")[0] + "\n(give --sbatch and --gbatch to run anyway; the setting "
+                        "gpu_memory_gb sets the GPU memory to use)") from None
+    if ch.code != "stream":                                     # weight volumes: the planner never picks the resident objective
+        raise RuntimeError(f"the planner chose objective {ch.code} for weight volumes")
+    return ch
+
+
+def load_choice(out):
+    """The parent's RunChoice for the halves (<o>/run_plan.json)."""
+    from sfsc_refine import plan as pl
+    d = json.load(open(os.path.join(out, "run_plan.json")))
+    return pl.RunChoice(**d)
+
+
+def stream_settings(a, s, W, choice):
+    """One half's run settings (objective.settings.RunSettings): the batches and cache of `choice` (plan.RunChoice; memory only:
+    the summation order is fixed by the sums' batch of 5 and each particle's gradient is computed on its own, so the values do
+    not change); the weight volumes W on RELION's even box s (scale s / (s + 1)) and their threshold; the particles float32 on
+    the host (no float64 copy). Until 11 Dec 2026 these were set on objective.stream and optimise.passes, and K on
+    objective.stream by StreamRatchet; KRatchet now sets the running objective's shells itself."""
     from sfsc_refine.objective.settings import RunSettings
-    return RunSettings(sbatch=int(a.get("sbatch", 40)), gbatch=int(a.get("gbatch", 8)), weight_volumes=W, wscale=s / (s + 1.0),
-                       weps=float(a.get("weps", 1e-3)), host_float32=True)
+    return RunSettings(weight_volumes=W, wscale=s / (s + 1.0), weps=float(a.get("weps", 1e-3)), host_float32=True,
+                       **choice.settings())
 
 
-def run_one_half(a, out, h, K0, k0rec, ks, log):
+def run_one_half(a, out, h, K0, k0rec, ks, log, choice=None):
     """One half (in this process): load, optional ratchet (Dynamic K between halves), `optimise.passes.passes`; returns (sel,
         R, tau, info)."""
     from sfsc_refine.io import relion5 as rio
@@ -202,7 +231,8 @@ def run_one_half(a, out, h, K0, k0rec, ks, log):
     sel = np.where(halves == h)[0]
     t0 = time.time()
     P, W = load_half(ps, sel, D, s)
-    settings = stream_settings(a, s, W)
+    choice = load_choice(out) if choice is None else choice        # the parent's choice for both halves
+    settings = stream_settings(a, s, W, choice)
     kr = None
     if ks["dynamic"]:
         ao = os.path.abspath(out)                             # absolute: kratchet runs RELION inside its own work folders
@@ -210,11 +240,11 @@ def run_one_half(a, out, h, K0, k0rec, ks, log):
         kr = krm.KRatchet(os.path.join(ao, f"half{h}", "kr"), ks["every"], sel, os.path.join(ao, "relion_work"), None, HALF_NAME[h],
                           sync, D, log=log)
         kr.set_initial(K0, np.asarray(k0rec["j"]), np.asarray(k0rec["f"]), dict(k0rec["extra"]))
-        if ks["gpu_turns"]:
+        if choice.turns:
             kr.turn = krm.GpuTurn(os.path.join(sync, "gpu.turn"), log=log)
     log(f"[{half_label(h)}] {len(sel)} particles loaded in {time.time() - t0:.0f} s; passes (K {K0}"
         + (f", Dynamic K between halves every {ks['every']} accepted steps" if kr is not None else ", fixed")
-        + ", code stream, weight volumes)")
+        + ", code stream, weight volumes; " + choice.text() + ")")
     R, tau, info = tf.passes(P, np.ones((D,) * 3, dtype=np.float32), R_all[sel], tau_all[sel], os.path.join(out, f"half{h}"), K0,
                              cap=int(a.get("cap", 3000)), max_passes=int(a.get("max_passes", 3)), log=log, recenter=True,
                              variant=dict(FAST_VARIANT), code="stream", k_update=kr, settings=settings)
@@ -346,8 +376,14 @@ def main():
         if not (avail - need >= margin):
             raise UserError(f"not enough memory: need ~{need:.1f} GB + {margin:.0f} GB free, available {avail:.1f} GB")
         rec.update(px=px, relion_box=s, box=D, k_settings=ks, ram_need_gb=round(need, 1))
-        from sfsc_refine import plan as pl                      # advisory: the machine and the plan, in <o>/plan.json
-        pl.record(out, pl.Problem(nh, D, wvol_box=s, together=ks["dynamic"], host_float32=True), log=log)
+        from sfsc_refine import plan as pl                      # batches, cache, turns: <o>/run_plan.json (the halves read it)
+        problem = pl.Problem(nh, D, wvol_box=s, together=ks["dynamic"], host_float32=True)
+        choice = run_choice(a, ks, problem, log=log)
+        json.dump(dict(code=choice.code, turns=choice.turns, gbatch=choice.gbatch, sbatch=choice.sbatch, cache_gb=choice.cache_gb,
+                       source=choice.source), open(os.path.join(out, "run_plan.json"), "w"), indent=1)
+        pl.record(out, problem, choice, log=log)
+        rec.update(run_choice=dict(code=choice.code, turns=choice.turns, gbatch=choice.gbatch, sbatch=choice.sbatch,
+                                   cache_gb=choice.cache_gb, source=choice.source))
         if "k" in a:
             K, kinfo = int(a["k"]), dict(K=int(a["k"]), rule="--k")
         else:                                                   # starting K between halves (kratchet.gold_k0), cached in <o>/k0ab.json
@@ -372,7 +408,7 @@ def main():
                 rec["halves"][h] = json.load(open(os.path.join(out, f"half{h}", "result.json")))
         else:
             for h in [int(x) for x in a.get("halves", "1,2").split(",")]:
-                sel, R, tau, info = run_one_half(a, out, h, K, None, ks, log)
+                sel, R, tau, info = run_one_half(a, out, h, K, None, ks, log, choice=choice)
                 R_out[sel], tau_out[sel] = R, tau
                 rec["halves"][h] = info
         star_out = os.path.join(out, "particles.star")

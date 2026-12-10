@@ -17,11 +17,14 @@ Per protein c and half h (A = even, B = odd index within the protein):
           FSC of half A against half B (kratchet.gold_k0, cached per protein; --starting-k=between-halves, the only choice), then
           measured again every --dynamic-k-every accepted steps (5) and wherever the optimiser stops; K only rises (old spellings
           --k0=ab, --k-update still work, with a note). --relion-work=RUN names the run whose c<k>/relion_average
-          holds RELION's inputs. The two halves exchange poses through a sync folder and take turns on the GPU, so half A and
-          half B run as two processes at the same time.
+          holds RELION's inputs. The two halves exchange poses through a sync folder, so half A and half B run as two
+          processes at the same time; they take turns on the GPU when the plan says so (or with --gpu-turns, or a forced
+          --code).
   run     optimise.passes.passes from (R0, tau0): translation on, re-centred between passes, at most 3 passes, the accepted-step
-          ceiling --cap (3000) per pass; checkpointed, so a stopped half resumes. The objective is objective.gpu (--code=gpu, the
-          default; --code=stream: the same with the streamed objective, objective.stream) with the real_data.FAST_VARIANT
+          ceiling --cap (3000) per pass; checkpointed, so a stopped half resumes. The objective, batches and GPU turns are the
+          planner's (--code=auto, the default since 11 Dec 2026, sfsc_refine.plan.choose: one plan per pair, a resumed half
+          keeps its checkpoint's objective) or forced (--code=gpu --gpu-turns: objective.gpu; --code=stream: objective.stream,
+          the same numbers to rounding; both with the batches and turns used before 11 Dec 2026), with the real_data.FAST_VARIANT
           switches (gradient from the rotated particle, step rule grow, stop_rel 1e-6; no crop)
   saved   <run>/c<c>/<h>/<method>/final_R.npy, final_tau.npy (shifts relative to the original particles), start_R.npy,
           start_tau.npy, particle_index.npy, record.json (with the start's run, iteration and rule), provenance.json (the code of
@@ -36,7 +39,7 @@ Nothing here uses the true poses.
     python -m sfsc_refine.pipelines.simulated --init --dataset=SET                              (prints RUN=<the new run folder>)
     python -m sfsc_refine.pipelines.simulated --resume=RUN --dataset=SET --start=eman2|relion|direct|global-search|global
                                        [--source=RUN] [--clusters=C] [--halves=A|B] [--cap=3000] [--n=N (tests)]
-                                       --relion-work=RUN [--dynamic-k-every=5] [--code=gpu|stream] [--gpu-turns]
+                                       --relion-work=RUN [--dynamic-k-every=5] [--code=auto|gpu|stream] [--gpu-turns]
                                        [--restart-best]
 Output: results/<date>/<run>/  (the layout of pipelines.simulated_eman2)
 """
@@ -100,21 +103,25 @@ def start_poses(dataset, start, source, c, h, idx):
 
 
 
-STREAM = False   # set by --code=stream
 
-def run_half(Ph, mask, R0, tau0, d, cap, fast_variant, k_update):
-    """One half: optimise.passes.passes from (R0, tau0) on the GPU, K from k_update (Dynamic K between halves); as
-    pipelines.real_data.run_half."""
+def run_half(Ph, mask, R0, tau0, d, cap, fast_variant, k_update, choice=None):
+    """One half: optimise.passes.passes from (R0, tau0) on the GPU with the objective and batches of `choice` (plan.RunChoice;
+    None: objective.gpu with the default batches), K from k_update (Dynamic K between halves); as pipelines.real_data.run_half."""
+    from sfsc_refine import plan as pl
+    from sfsc_refine.objective.settings import RunSettings
     from sfsc_refine.optimise import passes as tf
+    choice = pl.RunChoice("gpu", True, source="default") if choice is None else choice
+    code = choice.code
     K = int(k_update.K)
     R, tau, info = tf.passes(Ph, mask, R0, tau0, str(d), K, cap=cap, max_passes=3, recenter=True, variant=fast_variant,
-                             code="stream" if STREAM else "gpu", k_update=k_update)
+                             code=code, k_update=k_update, settings=RunSettings(**choice.settings()))
     np.save(d / "final_tau.npy", tau)
     return R, dict(K=K, cap=cap, accepted=int(sum(p["accepted"] for p in info)), passes=info,
                    evaluations=int(sum(p["evaluations"] for p in info)), sfsc_start=float(info[0]["J_start"]), sfsc_end=float(info[-1]["J_end"]),
                    hit_cap=bool(any(p["accepted"] >= cap for p in info)), variant_switches=fast_variant,
-                   code=f"optimise.passes.passes (objective.{'stream' if STREAM else 'gpu'}.run), from the start's poses "
-                        f"(pipelines.simulated --code={'stream' if STREAM else 'gpu'})")
+                   code=f"optimise.passes.passes (objective.{code}.run), from the start's poses (pipelines.simulated; "
+                        f"{choice.text()})", run_choice=dict(code=code, turns=choice.turns, gbatch=choice.gbatch,
+                                                              sbatch=choice.sbatch, cache_gb=choice.cache_gb, source=choice.source))
 
 
 def _options():
@@ -168,12 +175,10 @@ def main():
     want = args.get("halves", "A,B").split(",")
     cap = int(args.get("cap", CAP))
     n_half = int(args["n"]) if "n" in args else None
-    code = args.get("code", "gpu")                # gpu | stream
-    global STREAM
-    if code == "stream":                         # --code=gpu with the streamed objective (same checks, same folder names)
-        STREAM, code = True, "gpu"
-    if code != "gpu":
-        raise UserError(f"--code={code}: gpu or stream (the CPU path was removed)")
+    code = args.get("code", "auto")               # auto (the planner) | gpu | stream (forced; the same folder names)
+    from sfsc_refine import plan as pl
+    if code not in pl.CODES:
+        raise UserError(f"--code={code}: auto, gpu or stream (the CPU path was removed)")
     if "relion-work" not in args:
         raise UserError("--relion-work=RUN is needed (its c<k>/relion_average holds RELION's inputs for Dynamic K)")
     if not (args.get("starting-k", "between-halves") == "between-halves" and args.get("k-rule", "gold") == "gold"
@@ -182,8 +187,9 @@ def main():
     kr_args = dict(every=int(args.get("dynamic-k-every", 5)), rule="gold", stop="converged")   # rule, stop: recorded (the only
     if kr_args["every"] <= 0:                                                                   # ones)
         raise UserError("--dynamic-k-every must be > 0 (Dynamic K)")
-    if not ("--gpu-turns" in sys.argv[1:] or STREAM):
-        raise UserError("the halves of a simulated set take turns on the GPU: give --gpu-turns, or --code=stream")
+    if code == "gpu" and "--gpu-turns" not in sys.argv[1:]:   # forced: the behaviour before 11 Dec 2026 (always turns)
+        raise UserError("with --code=gpu the halves of a simulated set take turns on the GPU: give --gpu-turns (or --code=auto)")
+    forced_turns = True if (code != "auto" or "--gpu-turns" in sys.argv[1:]) else None
     method = method + "_crab"                    # Dynamic K between halves, from the starting K between halves
     restart_best = "--restart-best" in sys.argv[1:]   # each pass continues from its best state
     if restart_best:
@@ -215,8 +221,13 @@ def main():
                     d.mkdir(parents=True, exist_ok=True)
                     naming.write_arm_config(d, "sfsc-simulated", dataset, f"c{c}", h, method)    # what this arm is
                     oc.write_arm_provenance(str(d), prov_files, dict(arm=key, dataset=dataset))   # this invocation's code
-                    from sfsc_refine import plan as pl      # advisory: the machine and the plan, in plan.json
-                    pl.record(d, pl.Problem(len(sel), P.shape[-1]), log=lambda m: print(m, flush=True))
+                    from sfsc_refine.optimise import passes as tp   # the objective, batches and turns (plan.choose), in
+                    sync = out / f"c{c}" / f"kr_sync_{method}"          # plan.json; the pair's plan in its sync folder
+                    n_max = max(len(ii if n_half is None else ii[:n_half]) for ii in fca.halves(len(P)).values())
+                    problem = pl.Problem(n_max, P.shape[-1])
+                    choice = pl.choose(code, problem, turns=forced_turns, pair_file=sync / "pair_plan.json",
+                                       checkpoint_code=tp.code_of_checkpoint(d), by=f"c{c} half {h}", log=lambda m: print(m, flush=True))
+                    pl.record(d, problem, choice, log=lambda m: print(m, flush=True))
                     R0, tau0, sinfo = start_poses(dataset, start, source, c, h, idx)
                     R0, tau0 = R0[:len(sel)], tau0[:len(sel)]
                     print(f"[{key}] {len(sel)} particles, start {time.strftime('%H:%M')}" + ("; resuming from a checkpoint" if resumable else "")
@@ -226,7 +237,8 @@ def main():
                     rw = runs.RESULTS_HOME / args["relion-work"] / f"c{c}" / "relion_average"   # RELION), cached per protein
                     kr_ = krm.KRatchet(d / "kr", kr_args["every"], sel, rw, None, h, out / f"c{c}" / f"kr_sync_{method}", P.shape[-1],
                                        log=lambda m: print(m, flush=True))
-                    kr_.turn = krm.GpuTurn(out / f"c{c}" / f"kr_sync_{method}" / "gpu.turn", log=lambda m: print(m, flush=True))
+                    if choice.turns:                        # the two halves take turns on the GPU
+                        kr_.turn = krm.GpuTurn(sync / "gpu.turn", log=lambda m: print(m, flush=True))
                     kr_.restart_best = restart_best
                     H2 = fca.halves(len(P))
                     st_ = {}
@@ -238,7 +250,7 @@ def main():
                     K0, j0, f0, ex0 = krm.gold_k0(out / f"c{c}" / f"k0ab_{skey}.json", out / f"c{c}" / f"k0ab_work_{skey}",
                                                    st_["A"], st_["B"], rw, None, P.shape[-1], log=lambda m: print(m, flush=True))
                     kr_.set_initial(K0, j0, f0, ex0)
-                    R, info = run_half(P[sel], mask, R0, tau0, d, cap, fast_variant, kr_)
+                    R, info = run_half(P[sel], mask, R0, tau0, d, cap, fast_variant, kr_, choice=choice)
                     info.update(**({} if not restart_best else dict(restart_best=True, restarts=kr_.restarts)))
                     info.update(k_ratchet=dict(kr_args, **kr_.state()), K_end=int(kr_.K),
                                 K_rule=f"Dynamic K: K0 from RELION's FSC between the halves at both starts, then every {kr_args['every']} "

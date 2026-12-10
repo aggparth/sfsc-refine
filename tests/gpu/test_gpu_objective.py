@@ -273,6 +273,42 @@ def test_stream_matches_gpu(shells):
     assert e["J"] <= 1e-11 and e["rot"] <= 1e-11 and e["shift"] <= 1e-11
 
 
+def test_every_planner_setting_gives_the_same_numbers(shells):
+    """Every batch and cache the planner (sfsc_refine.plan) can choose, on one small set: within one objective J and gradients
+    agree to the GPU's run-to-run noise (relative 1e-13; the summation order is fixed by the sums' batch of 5, and each
+    particle's gradient is computed on its own), and between objective.gpu and objective.stream within 1e-14 relative (the
+    28 Nov 2026 measurement: J 1.5e-16, gradients 5e-16). 13 particles, so batch edges are crossed; a coefficient cache of a
+    few particles (made at the first rotation, reused at the gradient)."""
+    from sfsc_refine import plan as pl
+    D, n, K = 25, 13, 10
+    P, _, R, tau = synthetic(D, n, 21)
+    per_gib = 8 * (2 * D) ** 3 / 2 ** 30                         # one particle's coefficients
+    settings = dict(gpu=[dict(gbatch=g) for g in pl.GRAD_BATCHES],
+                    stream=[dict(sbatch=sb, gbatch=gb, cache_gb=0.0) for sb in (40, 15, 5) for gb in (8, 2, 1)]
+                    + [dict(sbatch=10, gbatch=4, cache_gb=4.5 * per_gib), dict(sbatch=40, gbatch=8, cache_gb=20 * per_gib)])
+    out = {}
+    for code, mod in (("gpu", sg), ("stream", ss)):
+        for kw in settings[code]:
+            o = mod.Objective(P, ones_mask(D), settings=shells(K, **kw))
+            J, st = o.evaluate(R, tau=tau)
+            g, t = o.gradient(R, st, tau)
+            out.setdefault(code, []).append((kw, J, g, t))
+            del o, st
+            cp.get_default_memory_pool().free_all_blocks()
+    worst = {}
+    for code, rows in out.items():
+        _, J0, g0, t0 = rows[0]
+        for kw, J, g, t in rows[1:]:
+            e = max(abs(J - J0) / abs(J0), rel(g, g0), rel(t, t0))
+            worst[code] = max(worst.get(code, 0.0), e)
+            assert e <= 1e-13, (code, kw, e)
+    _, Jg, gg, tg = out["gpu"][0]
+    across = max(max(abs(J - Jg) / abs(Jg), rel(g, gg), rel(t, tg)) for _, J, g, t in out["stream"])
+    print(f"\n[planner settings] {len(settings['gpu'])} gpu, {len(settings['stream'])} stream; largest relative difference within "
+          f"gpu {worst['gpu']:.1e}, within stream {worst['stream']:.1e}, stream vs gpu {across:.1e}")
+    assert across <= 1e-14
+
+
 # ---------------------------------------------------------------------------------------------------------------------------
 # 6: end-to-end, the routine the pipelines call
 # ---------------------------------------------------------------------------------------------------------------------------

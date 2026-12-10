@@ -24,6 +24,8 @@ Also in this module
                       keep-best rule over the pass's own checks (RB_WINDOW, RB_FALL)
   fingerprint         the text that a checkpoint of `passes` must match to be resumed
   roll_volumes_f32    exact whole-voxel re-centring in float32 on the host (RunSettings.host_float32; code "stream" only)
+  code_of_checkpoint  the objective ("gpu" | "stream") that a half's existing checkpoints were made with, or None (plan.choose
+                      keeps it, so that the half resumes)
 """
 import os
 import time
@@ -52,6 +54,28 @@ def roll_volumes_f32(P, d, out=None):
         if out is not P or di[i].any():
             out[i] = np.roll(P[i], tuple(int(x) for x in di[i]), axis=(0, 1, 2))
     return out
+
+
+def code_of_checkpoint(outdir):
+    """The objective named by the checkpoints in a half's folder: passes_ckpt.npz ("|code-gpu" / "|code-stream" in its
+    fingerprint), else the latest pass<k>/ckpt.npz ("sfsc_gpu|" / "sfsc_stream|"); None when there is none or it cannot be read."""
+    import re
+    outdir = str(outdir)
+    cands = [os.path.join(outdir, "passes_ckpt.npz")]
+    ks = sorted(int(m.group(1)) for m in (re.fullmatch(r"pass(\d+)", f) for f in (os.listdir(outdir) if os.path.isdir(outdir) else []))
+                if m)
+    cands += [os.path.join(outdir, f"pass{k}", "ckpt.npz") for k in reversed(ks)]
+    for f in cands:
+        if not os.path.exists(f):
+            continue
+        try:
+            fp = str(np.load(f, allow_pickle=False)["_fingerprint"])
+        except Exception:                             # noqa: BLE001 (unreadable: as if absent)
+            continue
+        m = re.search(r"\|code-(gpu|stream)\b", fp) or re.match(r"sfsc_(gpu|stream)\|", fp)
+        if m:
+            return m.group(1)
+    return None
 
 
 def run_pass(P, mask, R0, tau0, outdir, K, cap, variant, code, log=print, ckpt=None, k_update=None, settings=None):

@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """SFSC refiner on the real data sets (ribosome, GroEL and others): the SFSC objective plus per-particle shifts.
 
-Each half of a set is aligned from its start poses on the GPU (objective.gpu; --code=stream: objective.stream, the same numbers
-with the particles streamed through the GPU) by optimise.passes.passes: translation on, re-centred between passes, at most 3
-passes of at most --cap accepted steps each (3000; a run reaching it is flagged).
+Each half of a set is aligned from its start poses on the GPU by optimise.passes.passes, with the objective, batches and GPU turns
+the planner chooses for this machine (--code=auto, the default since 11 Dec 2026: sfsc_refine.plan.choose; the pair's two halves
+share one plan, written to its sync folder, and a resumed half keeps its checkpoint's objective; the first log lines say what was
+chosen and why) or forced: --code=gpu (objective.gpu, every particle on the GPU) or --code=stream (objective.stream, the particles
+streamed; the same numbers to rounding), both with the batches used before 11 Dec 2026. Translation on, re-centred between
+passes, at most 3 passes of at most --cap accepted steps each (3000; a run reaching it is flagged).
 K, the number of Fourier shells the objective uses, is measured by RELION between the halves (Dynamic K, k_selection.kratchet):
 the starting K from the FSC of half A against half B at the start poses, then again every --dynamic-k-every accepted steps (5; 0
 keeps the starting K) and wherever the optimiser stops; K only rises, and a rise at a stop continues the run on the new shells.
@@ -11,7 +14,7 @@ The two halves exchange their poses through a sync folder, so half A and half B 
 (--halves=A and --halves=B). --starting-k chooses how the starting K is computed: rule (default), by Dynamic K's own
 between-halves check at the start poses; between-halves, once from both halves' start poses (k_selection.kratchet.gold_k0),
 cached per set and start. --restart-best lets each pass continue from its best state (under test). --gpu-turns makes the two
-halves take turns on the GPU. Old spellings still work, with a note: --start-from (now --start), --k0=ab
+halves take turns on the GPU (with --code=auto the plan may also choose turns). Old spellings still work, with a note: --start-from (now --start), --k0=ab
 (--starting-k=between-halves), --k-update (--dynamic-k-every).
 
 Data sets (SETS; each is a folder of the data setting with manifest.json, particle_<k>.mrc, one wedge mask and start_R.npy):
@@ -43,7 +46,7 @@ Starts (--start; direct, the set's own start poses, is the default; for the othe
 The starting K is measured with the start shifts applied. Mean start shifts are removed (a common shift only moves the map).
 
     python -m sfsc_refine.pipelines.real_data --init [--scratch=DIR]                       (prints RUN=<the run folder>)
-    python -m sfsc_refine.pipelines.real_data --resume=RUN --set=SET --halves=A|B --tag=NAME [--code=gpu|stream] [--data=DIR]
+    python -m sfsc_refine.pipelines.real_data --resume=RUN --set=SET --halves=A|B --tag=NAME [--code=auto|gpu|stream] [--data=DIR]
                           [--cap=3000] [--start=SPEC [--start-run=RUN: where the start run is, default RUN]]
                           [--dynamic-k-every=5] [--starting-k=rule|between-halves] [--restart-best] [--gpu-turns]
                           [--n=N --scratch=DIR: smoke tests only] [--allow-dirty]
@@ -69,7 +72,6 @@ DATA = config.get("data")
 # the real data sets (io/datasets.json, "real"; the setting datasets_file adds more): name -> folder
 from sfsc_refine.io import datasets as _datasets                    # noqa: E402
 SETS = {name: os.path.join(DATA, e["folder"]) for name, e in _datasets.REAL.items()}
-STREAM = False   # True for --code=stream: the --code=gpu path with the streamed objective (objective.stream)
 FAST_VARIANT = dict(grad_fields="rotated", step_rule="grow", stop_rel=1e-6)   # switches of the objective (objective.gpu, stream)
 CAP = 3000
 
@@ -185,21 +187,25 @@ def eman2_start(src, name, h, sel, Q, spec):
                                                                 start_shift_median_vox=float(np.median(np.linalg.norm(tau - m, axis=1))))
 
 
-def run_half(Ph, mask, R0, d, cap, k_update, tau0=None, half_angle=60.0):
-    """One half: optimise.passes.passes from (R0, tau0) on the GPU (objective.gpu, or objective.stream for --code=stream) with the
-    FAST_VARIANT switches, re-centred between passes, at most 3 passes; K from k_update (Dynamic K between halves); the wedge's
-    half angle (deg) in the run settings."""
+def run_half(Ph, mask, R0, d, cap, k_update, tau0=None, half_angle=60.0, choice=None):
+    """One half: optimise.passes.passes from (R0, tau0) on the GPU with the objective and batches of `choice` (plan.RunChoice;
+    None: objective.gpu with the default batches) and the FAST_VARIANT switches, re-centred between passes, at most 3 passes; K
+    from k_update (Dynamic K between halves); the wedge's half angle (deg) in the run settings."""
+    from sfsc_refine import plan as pl
     from sfsc_refine.objective.settings import RunSettings
     from sfsc_refine.optimise import passes as tf
+    choice = pl.RunChoice("gpu", False, source="default") if choice is None else choice
+    code = choice.code
     K = int(k_update.K)
     R, tau, info = tf.passes(Ph, mask, R0, tau0, str(d), K, cap=cap, max_passes=3, recenter=True, variant=FAST_VARIANT,
-                             code="stream" if STREAM else "gpu", k_update=k_update, settings=RunSettings(half_angle=half_angle))
+                             code=code, k_update=k_update, settings=RunSettings(half_angle=half_angle, **choice.settings()))
     np.save(d / "final_tau.npy", tau)
     return R, dict(K=K, cap=cap, variant_switches=FAST_VARIANT,
                    accepted=int(sum(p["accepted"] for p in info)), passes=info, evaluations=int(sum(p["evaluations"] for p in info)),
                    sfsc_start=float(info[0]["J_start"]), sfsc_end=float(info[-1]["J_end"]), hit_cap=bool(any(p["accepted"] >= cap for p in info)),
-                   code=f"optimise.passes.passes (objective.{'stream' if STREAM else 'gpu'}.run), from the set's start poses "
-                        f"(pipelines.real_data --code={'stream' if STREAM else 'gpu'})")
+                   code=f"optimise.passes.passes (objective.{code}.run), from the set's start poses (pipelines.real_data; "
+                        f"{choice.text()})", run_choice=dict(code=code, turns=choice.turns, gbatch=choice.gbatch,
+                                                              sbatch=choice.sbatch, cache_gb=choice.cache_gb, source=choice.source))
 
 
 def arm_folder(out, name, tag):
@@ -260,12 +266,10 @@ def main():
     want = args.get("halves", "A,B").split(",")
     cap = int(args.get("cap", CAP))
     n_half = int(args["n"]) if "n" in args else None
-    code = args.get("code", "gpu")                              # gpu | stream
-    if code == "stream":                                        # the GPU path with the streamed objective
-        global STREAM
-        STREAM, code = True, "gpu"
-    if code != "gpu":
-        raise UserError(f"--code={code}: gpu or stream (the CPU path was removed)")
+    code = args.get("code", "auto")                             # auto (the planner) | gpu | stream (forced)
+    from sfsc_refine import plan as pl
+    if code not in pl.CODES:
+        raise UserError(f"--code={code}: auto, gpu or stream (the CPU path was removed)")
     if "tag" not in args:
         raise UserError("--tag=NAME is needed: the half's folder is sfsc_<NAME>")
     folder = arm_folder(out, name, args["tag"])
@@ -302,8 +306,13 @@ def main():
                 naming.write_arm_config(d, "sfsc-real", name, name, h, folder)   # what this arm is
                 if scratch is None:                         # this invocation's code, in the arm folder (see oc.write_arm_provenance)
                     oc.write_arm_provenance(str(d), prov_files, dict(arm=key))
-                from sfsc_refine import plan as pl          # advisory: the machine and the plan, in plan.json
-                pl.record(d, pl.Problem(len(sel), P.shape[-1]), log=lambda m: print(m, flush=True))
+                from sfsc_refine.optimise import passes as tp   # the objective, batches and turns (plan.choose), in plan.json;
+                sync = out / name / f"kr_sync_{folder}"             # the pair's plan in its sync folder
+                n_max = max(len(ii if n_half is None else ii[:n_half]) for ii in fca.halves(len(P)).values())
+                problem = pl.Problem(n_max, P.shape[-1])
+                choice = pl.choose(code, problem, turns=True if "--gpu-turns" in sys.argv else None, pair_file=sync / "pair_plan.json",
+                                   checkpoint_code=tp.code_of_checkpoint(d), by=f"half {h}", log=lambda m: print(m, flush=True))
+                pl.record(d, problem, choice, log=lambda m: print(m, flush=True))
                 print(f"[{key}] {len(sel)} particles, start {time.strftime('%H:%M')}", flush=True)
                 t0 = time.time()
                 R0h, tau0, sinfo = (R0_all[sel], None, {}) if start is None else eman2_start(src, name, h, sel, R0_all, start)
@@ -314,8 +323,8 @@ def main():
                     if kr_args["every"] <= 0:
                         raise UserError("--restart-best needs --dynamic-k-every > 0")
                     kr_.restart_best = True
-                if "--gpu-turns" in sys.argv:                   # the two halves of the pair take turns on the GPU
-                    kr_.turn = krm.GpuTurn(out / name / f"kr_sync_{folder}" / "gpu.turn", log=lambda m: print(m, flush=True))
+                if choice.turns:                                # the two halves of the pair take turns on the GPU
+                    kr_.turn = krm.GpuTurn(sync / "gpu.turn", log=lambda m: print(m, flush=True))
                 if kr_args["k0"] == "ab":                       # K0 once from both halves' start poses (A vs B), cached
                     Hk = {hh: (ii if n_half is None else ii[:n_half]) for hh, ii in fca.halves(len(P)).items()}
                     st_ = {}
@@ -334,7 +343,7 @@ def main():
                     kr_.set_initial(K0, j0, f0, ex0)
                 else:
                     kr_.initial(R0h, tau0)
-                R, info = run_half(P[sel], mask, R0h, d, cap, kr_, tau0, half_angle=half_angle_of(man))
+                R, info = run_half(P[sel], mask, R0h, d, cap, kr_, tau0, half_angle=half_angle_of(man), choice=choice)
                 info.update(sinfo)
                 info.update(**({} if not getattr(kr_, "restart_best", False) else dict(restart_best=True, restarts=kr_.restarts)))
                 info.update(k_ratchet=dict(kr_args, **kr_.state()), K_end=int(kr_.K),

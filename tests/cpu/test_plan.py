@@ -120,13 +120,132 @@ def test_detect_reads_nvidia_smi_and_cuda_visible_devices(monkeypatch):
     assert [g.name for g in m.gpus] == ["NVIDIA GeForce RTX 3090"] and m.sources["gpus"] == "nvidia-smi"
 
 
-def test_record_writes_the_plan_and_never_raises(tmp_path, monkeypatch):
+def test_record_writes_the_plan_and_the_choice_and_never_raises(tmp_path, monkeypatch):
     import json
     lines = []
     monkeypatch.setattr(mc, "detect", lambda: RTX3090)
-    p = pl.record(tmp_path, RIBOSOME, log=lines.append)
+    ch = pl.RunChoice("gpu", False, source="--code=gpu")
+    p = pl.record(tmp_path, RIBOSOME, ch, log=lines.append)
     rec = json.loads((tmp_path / "plan.json").read_text())
-    assert rec["advisory"] is True and rec["plan"]["code"] == p.code and rec["problem"]["n"] == 250
-    assert lines and lines[0].startswith("[plan] advisory")
+    assert rec["plan"]["code"] == p.code and rec["problem"]["n"] == 250 and rec["used"]["code"] == "gpu"
+    assert lines[0].startswith("[plan] used: objective gpu") and lines[1].startswith("[plan] the planner on this machine now")
     monkeypatch.setattr(mc, "detect", lambda: (_ for _ in ()).throw(RuntimeError("no driver")))
-    assert pl.record(tmp_path, RIBOSOME, log=lines.append) is None and "planner failed" in lines[-1]
+    assert pl.record(tmp_path, RIBOSOME, ch, log=lines.append) is None and "planner failed" in lines[-1]
+
+
+# ---- one calibration per GPU model (11 Dec 2026) ---------------------------------------------------------------------------
+def _cal(folder, name, scale):
+    import json
+    vals = {k: scale * (v if isinstance(v, float) else 1.0) for k, v in pl.COUNTED.items() if k in pl.FITTED}
+    (folder / (pl.gpu_slug(name) + ".json")).write_text(json.dumps(dict(vals, gpu=name, measured_on=f"{name}, test")))
+
+
+def test_each_gpu_model_has_its_own_calibration_and_others_get_the_most_cautious(tmp_path, monkeypatch):
+    monkeypatch.setattr(pl, "CALIBRATION_DIR", str(tmp_path))
+    assert pl.model("NVIDIA GeForce RTX 3090")["source"].startswith("counted")            # no files: the counted values
+    _cal(tmp_path, "NVIDIA GeForce RTX 3090", 1.2)
+    _cal(tmp_path, "NVIDIA GeForce RTX 4070 SUPER", 0.9)
+    m90 = pl.model("NVIDIA GeForce RTX 3090")
+    assert m90["GPU_PARTICLE"] == pytest.approx(1.2 * 100.0) and "calibrated on this GPU model" in m90["source"]
+    assert pl.model("NVIDIA GeForce RTX 4070 SUPER")["GPU_PARTICLE"] == pytest.approx(0.9 * 100.0)
+    other = pl.model("NVIDIA GB300")                                                      # not calibrated: the largest values
+    assert other["GPU_PARTICLE"] == pytest.approx(1.2 * 100.0) and "no calibration for NVIDIA GB300" in other["source"]
+    assert pl.plan(GB300, RIBOSOME).model == other["source"]                              # plan() takes the machine's GPU
+    assert pl.gpu_slug("NVIDIA GeForce RTX 4070 SUPER") == "nvidia-geforce-rtx-4070-super"
+
+
+def test_the_package_has_a_calibration_for_the_rtx_4070_super():
+    assert "nvidia-geforce-rtx-4070-super" in pl.calibrations()
+
+
+# ---- what a half runs with (plan.choose) -----------------------------------------------------------------------------------
+def test_a_forced_code_runs_as_before_11_dec():
+    for code in ("gpu", "stream"):
+        ch = pl.choose(code, RIBOSOME, machine=RTX4070_WSL)
+        assert (ch.code, ch.turns, ch.gbatch, ch.sbatch, ch.cache_gb) == (code, False, 8, 40, None)
+        assert pl.choose(code, RIBOSOME, turns=True, machine=RTX4070_WSL).turns is True
+    from sfsc_refine.objective.settings import RunSettings
+    assert vars(RunSettings(**pl.choose("gpu", RIBOSOME).settings())) == vars(RunSettings())   # the defaults exactly
+    with pytest.raises(pl.UserError, match="auto, gpu or stream"):
+        pl.choose("fast", RIBOSOME)
+
+
+def test_auto_follows_the_plan_and_the_pair_shares_it(tmp_path):
+    pair = tmp_path / "kr_sync_x" / "pair_plan.json"
+    a = pl.choose("auto", SIMULATED, pair_file=pair, machine=RTX4070_WSL, by="half A")
+    p = pl.plan(RTX4070_WSL, SIMULATED)
+    assert (a.code, a.turns, a.gbatch, a.sbatch, a.cache_gb) == (p.code, True, p.gbatch, p.sbatch, p.cache_gb) == \
+        ("stream", True, 8, 40, p.cache_gb) and pair.exists()
+    busy = fake(11.99, 3.0, wsl=True, name="NVIDIA GeForce RTX 4070 SUPER")   # half A already holds the GPU when B looks
+    b = pl.choose("auto", SIMULATED, pair_file=pair, machine=busy, by="half B")
+    assert (b.code, b.turns, b.gbatch, b.sbatch, b.cache_gb) == (a.code, a.turns, a.gbatch, a.sbatch, a.cache_gb)
+    assert "the pair's plan" in b.source and "half A" in b.source
+    assert pl.choose("auto", RIBOSOME, machine=RTX3090).turns is False                   # both halves fit: together
+    assert pl.choose("auto", RIBOSOME, turns=True, machine=RTX3090).turns is True        # --gpu-turns still forces turns
+
+
+def test_a_resumed_half_keeps_its_checkpoints_objective(tmp_path):
+    lines = []
+    ch = pl.choose("auto", SIMULATED, machine=RTX4070_WSL, checkpoint_code="gpu", log=lines.append)
+    assert (ch.code, ch.gbatch, ch.sbatch, ch.cache_gb) == ("gpu", 8, 40, None) and "kept so that it resumes" in lines[0]
+    assert pl.choose("auto", SIMULATED, machine=RTX4070_WSL, checkpoint_code="stream").code == "stream"
+
+
+def test_no_plan_is_an_error_that_says_how_to_force(tmp_path):
+    with pytest.raises(pl.UserError, match="give --code=gpu.stream to run anyway"):
+        pl.choose("auto", SIMULATED, machine=fake(1.0, 0.9))
+    with pytest.raises(pl.UserError, match="no GPU visible"):
+        pl.choose("auto", SIMULATED, machine=mc.Machine(gpus=(), ram_total_gb=8, ram_available_gb=8, cores=4))
+
+
+def test_code_of_checkpoint_reads_the_fingerprints(tmp_path):
+    from sfsc_refine.optimise import checkpoint as ck
+    from sfsc_refine.optimise import passes as tp
+    assert tp.code_of_checkpoint(tmp_path) is None and tp.code_of_checkpoint(tmp_path / "missing") is None
+    (tmp_path / "pass1").mkdir()
+    ck.save(tmp_path / "pass1" / "ckpt.npz", "sfsc_stream|n7|shells1-13|...", k=1)       # stopped inside pass 1
+    assert tp.code_of_checkpoint(tmp_path) == "stream"
+    ck.save(tmp_path / "passes_ckpt.npz", "passes_fast|n7|K12|cap3000|...|cropNone|code-gpu", next_pass=2)
+    assert tp.code_of_checkpoint(tmp_path) == "gpu"                                      # the passes checkpoint first
+
+
+def test_the_external_job_plans_its_batches_unless_given(monkeypatch):
+    from sfsc_refine.relion import external_job as ej
+    ks = ej.settings({})
+    ch = ej.run_choice({}, ks, CHLAMY, machine=GB300)
+    p = pl.plan(GB300, CHLAMY)
+    assert (ch.code, ch.turns, ch.sbatch, ch.gbatch, ch.cache_gb) == ("stream", True, p.sbatch, p.gbatch, p.cache_gb)
+    forced = ej.run_choice({"sbatch": "10"}, ks, CHLAMY, machine=GB300)                  # the batches used before 11 Dec 2026
+    assert (forced.turns, forced.sbatch, forced.gbatch, forced.cache_gb) == (True, 10, 8, None)
+    assert ej.run_choice({"gbatch": "4", "gpu_turns": "0"}, ej.settings({"gpu_turns": "0"}), CHLAMY, machine=GB300).turns is False
+    with pytest.raises(pl.UserError, match="give --sbatch and --gbatch"):
+        ej.run_choice({}, ks, CHLAMY, machine=fake(1.0, 0.9))
+
+
+@pytest.mark.parametrize("pipeline", ["real_data", "simulated"])
+def test_a_half_runs_with_its_choice(pipeline, tmp_path, monkeypatch):
+    """The run follows its plan: pipelines.<pipeline>.run_half hands optimise.passes.passes the choice's objective and batches."""
+    import importlib
+    import numpy as np
+    from sfsc_refine.optimise import passes as tp
+    mod = importlib.import_module(f"sfsc_refine.pipelines.{pipeline}")
+    seen = {}
+
+    def fake_passes(P, mask, R0, tau0, outdir, K, *, code, settings=None, **kw):
+        seen.update(code=code, settings=settings)
+        info = [dict(accepted=1, evaluations=2, J_start=0.0, J_end=1.0)]
+        return R0, np.zeros((len(R0), 3)), info
+    monkeypatch.setattr(tp, "passes", fake_passes)
+
+    class Ratchet:
+        K = 9
+    ch = pl.RunChoice("stream", True, gbatch=2, sbatch=15, cache_gb=0.5, source="test")
+    R0 = np.tile(np.eye(3), (3, 1, 1))
+    if pipeline == "real_data":
+        _, info = mod.run_half(np.zeros((3, 5, 5, 5)), None, R0, tmp_path, 10, Ratchet(), None, half_angle=66.0, choice=ch)
+        assert seen["settings"].half_angle == 66.0
+    else:
+        _, info = mod.run_half(np.zeros((3, 5, 5, 5)), None, R0, np.zeros((3, 3)), tmp_path, 10, {}, Ratchet(), choice=ch)
+    s = seen["settings"]
+    assert seen["code"] == "stream" and (s.gbatch, s.sbatch, s.cache_gb) == (2, 15, 0.5)
+    assert info["run_choice"]["code"] == "stream" and "objective.stream" in info["code"]

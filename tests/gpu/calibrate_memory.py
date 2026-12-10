@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Calibrates the planner's memory model (sfsc_refine.plan, module docstring) on this GPU and writes
-src/sfsc_refine/memory_calibration.json.
+src/sfsc_refine/memory_calibration/<GPU model>.json (plan.calibration_file; one file per GPU model since 11 Dec 2026).
 
 Each measurement is the peak of CuPy's memory pool (the largest used bytes right after any allocation) over one pass of 3
 accepted steps (optimise.passes.run_pass: the pipelines' switches, shifts on, shells 1-K) on synthetic particles
@@ -183,7 +183,11 @@ def main():
                streamed_fit=rel,
                measured_on=f"{gpu}, CuPy {cp.__version__}, commit {commit}, {time.strftime('%Y-%m-%d')}",
                seconds=round(time.time() - t0), steps_per_measurement=STEPS, measurements=rows)
-    path = os.path.join(root, "src", "sfsc_refine", "memory_calibration.json")
+    from sfsc_refine import plan as pl
+    out["gpu"] = gpu
+    path = pl.calibration_file(gpu)
+    assert os.path.dirname(path) == os.path.join(root, "src", "sfsc_refine", "memory_calibration"), path   # this tree's package
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
         json.dump(out, f, indent=1)
     print(json.dumps({k: v for k, v in out.items() if k != "measurements"}, indent=1))

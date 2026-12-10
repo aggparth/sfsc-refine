@@ -1,8 +1,11 @@
-"""The planner: how a run uses this machine, decided from the machine and the problem; the numbers a run computes do not
-depend on it (every choice here leaves them unchanged: GPU-resident or streamed objective, the two halves together or taking
-turns, the gradient batch, the evaluation batch as a multiple of 5, the coefficient cache).
+"""The planner: how a run uses this machine, decided from the machine and the problem. The gradient batch, the evaluation batch
+(a multiple of 5), the coefficient cache and whether the two halves take turns leave every number unchanged; the GPU-resident
+and the streamed objective agree to rounding (J within 1.5e-16, gradients within 5e-16, measured 28 Nov 2026), so one comparison
+should use one objective (each run records the one it used).
 
     plan(machine, problem)  ->  ExecutionPlan     a pure function; `machine.detect()` gives the machine
+    choose(...)             ->  RunChoice         what a half runs with: forced by --code=gpu|stream, or the plan (--code=auto,
+                                                  the default since 11 Dec 2026), shared by the two halves of a pair
 
 Problem: particles per half (the larger half), box D, the weight-volume box s (RELION 5 pseudo-subtomograms) or None, and
 whether both halves must run at the same time (Dynamic K between halves: each half waits for the other at every check).
@@ -15,6 +18,16 @@ not an error but a silent move to host memory):
      fit; when both halves must be alive they take turns (two streamed halves at once would share the GPU's compute and halve
      the room for the cache).
 Without a GPU there is no plan (the objectives need one).
+
+RunChoice (`choose`), used by pipelines.real_data, pipelines.simulated (one call per half) and relion.external_job (one call for
+both halves):
+  forced     --code=gpu or --code=stream: that objective with today's batches (gradient 8, evaluation 40, cache from the setting
+             stream_cache_gb); turns only when asked (--gpu-turns), exactly the behaviour before 11 Dec 2026.
+  auto       a half resuming a checkpoint keeps the checkpoint's objective (its fingerprint names it; another objective would start
+             the half again). Otherwise the pair's plan: the first half of a pair to get here plans and writes pair_plan.json in
+             the pair's sync folder (created exclusively); the other half reads it, so both use the same objective and the same
+             turns even if the first half already holds GPU memory when the second one looks. A resumed pair reuses its file.
+             --gpu-turns still forces turns.
 
 Memory per half (`footprint`), bytes per voxel of the box (V = D^3) plus one CUDA context per process (CONTEXT_GB):
   gpu     GPU_PARTICLE x n + GPU_GBATCH x gbatch + GPU_FIXED
@@ -35,18 +48,22 @@ FIXED = 64 + 600 (one particle's coefficients and the per-voxel tables); with we
 particle and its weight volume, both float64, and their temporaries; 28.7 measured on one GPU), GRAD_GBATCH = 312 (the plain
 gradient's count, an upper count for this one), both FIXED = 672 (+ one weight volume's spline coefficients). A calibration
 file measured on a GPU (`tests/gpu/calibrate_memory.py`: least squares, the streamed fits lifted to an upper bound of the
-measured peaks) replaces them: CALIBRATION.
+measured peaks) replaces them, one file per GPU model in memory_calibration/ (`calibration_file`; until 11 Dec 2026 one
+file, measured on the RTX 4070 SUPER only, which underestimated the streamed objective on an RTX 3090 by 18-20 %). For a GPU
+model without a file the planner takes the largest value of each coefficient over the calibrated models (every term of the
+footprint grows with each coefficient, so this is the most cautious of them; it is not a measurement of that GPU) and says so.
 Host memory (advisory): the particles, float64 (float32 with the External job's host_float32), and the weight volumes.
-`record(folder, problem)` writes the machine and the plan into a run folder (plan.json); in this version the pipelines call it
-at the start of each half and the External job once, and nothing they do depends on it.
+`record(folder, problem, choice)` writes the machine, the plan and what the run uses into a run folder (plan.json) and logs it.
 """
 import json
 import os
+import re
+import time
 from dataclasses import asdict, dataclass, field
-from sfsc_refine.utils.errors import program
+from sfsc_refine.utils.errors import UserError, program
 
 GIB = 2 ** 30
-CALIBRATION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "memory_calibration.json")
+CALIBRATION_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "memory_calibration")
 COUNTED = dict(COEF=64.0, GPU_PARTICLE=100.0, GPU_GBATCH=300.0, GPU_FIXED=600.0, STREAM_SBATCH=12.0, STREAM_GBATCH=312.0,
                STREAM_FLOOR=0.0, STREAM_EVAL_FIXED=664.0, STREAM_EVAL_SBATCH=12.0, STREAM_GRAD_FIXED=664.0,
                STREAM_GRAD_GBATCH=312.0, STREAM_WVOL_FLOOR=0.0, STREAM_WVOL_EVAL_FIXED=672.0, STREAM_WVOL_EVAL_SBATCH=32.0,
@@ -59,12 +76,40 @@ EVAL_BATCHES = (40, 35, 30, 25, 20, 15, 10, 5)          # multiples of the sums'
 GRAD_BATCHES = (8, 4, 2, 1)
 
 
-def model():
-    """The memory model: the calibration file if there is one, else the counted values."""
-    if os.path.exists(CALIBRATION):
-        m = json.load(open(CALIBRATION))
+def gpu_slug(name):
+    """A GPU model's name as a file name: 'NVIDIA GeForce RTX 3090' -> 'nvidia-geforce-rtx-3090'."""
+    return re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-")
+
+
+def calibration_file(gpu_name):
+    return os.path.join(CALIBRATION_DIR, gpu_slug(gpu_name) + ".json")
+
+
+def calibrations():
+    """{GPU model slug: calibration dict} of every file in CALIBRATION_DIR."""
+    out = {}
+    if os.path.isdir(CALIBRATION_DIR):
+        for f in sorted(os.listdir(CALIBRATION_DIR)):
+            if f.endswith(".json"):
+                out[f[:-5]] = json.load(open(os.path.join(CALIBRATION_DIR, f)))
+    return out
+
+
+def model(gpu_name=None):
+    """The memory model for the GPU model gpu_name: its calibration file; for a model without one, the largest value of each
+    fitted coefficient over the calibrated models (the most cautious, not a measurement); with no calibration, the counted
+    values."""
+    cal = calibrations()
+    if gpu_name is not None and gpu_slug(gpu_name) in cal:
+        m = cal[gpu_slug(gpu_name)]
         return dict(COUNTED, **{k: float(m[k]) for k in FITTED if k in m},
-                    source=f"calibrated ({os.path.basename(CALIBRATION)}: {m.get('measured_on', '?')})")
+                    source=f"calibrated on this GPU model ({m.get('measured_on', '?')})")
+    if cal:
+        out = dict(COUNTED, **{k: max(float(c[k]) for c in cal.values() if k in c) for k in FITTED
+                               if any(k in c for c in cal.values())})
+        out["source"] = (f"no calibration for {gpu_name or 'this GPU'}: the largest value of each coefficient over the "
+                         f"{len(cal)} calibrated GPU model(s) ({', '.join(sorted(cal))}), not measured here")
+        return out
     return dict(COUNTED)
 
 
@@ -134,7 +179,7 @@ def host_need(problem, halves_at_once):
 
 
 def plan(machine, problem, m=None):
-    m = model() if m is None else m
+    m = model(machine.gpus[0].name if machine.gpus else None) if m is None else m
     if not machine.gpus:
         return ExecutionPlan(None, "", reason=["no GPU visible: the objectives need one (the CPU path was removed)"], model=m["source"])
     reason = []
@@ -185,19 +230,105 @@ def plan(machine, problem, m=None):
                          max(1, machine.cores // at), m["source"], reason)
 
 
-def record(folder, problem, log=print):
-    """Advisory in this version: the machine and the plan for `problem`, written to <folder>/plan.json and logged; the run keeps
-    its own settings. A failure of the planner is logged and never stops the run."""
+@dataclass(frozen=True)
+class RunChoice:
+    """What a half runs with (module docstring, RunChoice)."""
+    code: str                       # "gpu" | "stream"
+    turns: bool                     # the two halves take turns on the GPU (kratchet.GpuTurn)
+    gbatch: int = 8
+    sbatch: int = 40
+    cache_gb: float = None          # None: the setting stream_cache_gb (the behaviour before 11 Dec 2026)
+    source: str = ""                # what decided it
+
+    def settings(self):
+        """The RunSettings fields this choice sets (objective.settings)."""
+        return dict(gbatch=int(self.gbatch), sbatch=int(self.sbatch), cache_gb=self.cache_gb)
+
+    def text(self):
+        return (f"objective {self.code}, halves {'take turns' if self.turns else 'not taking turns'}, gradient batch {self.gbatch}"
+                + (f", evaluation batch {self.sbatch}, coefficient cache "
+                   + ("from the setting stream_cache_gb" if self.cache_gb is None else f"{self.cache_gb:.2f} GiB")
+                   if self.code == "stream" else "") + f" ({self.source})")
+
+
+CODES = ("auto", "gpu", "stream")
+
+
+def _read_choice(path, wait_s=60.0):
+    """The RunChoice in a pair_plan.json; the file is created exclusively and written at once, so a half that finds it empty or
+    partial waits up to wait_s for the other half to finish writing it."""
+    t0 = time.time()
+    while True:
+        try:
+            d = json.load(open(path))
+            return RunChoice(**{k: d["choice"][k] for k in ("code", "turns", "gbatch", "sbatch", "cache_gb")},
+                             source=f"the pair's plan ({os.path.basename(str(path))}, made {d.get('made', '?')} by {d.get('by', '?')})")
+        except (OSError, ValueError, KeyError):
+            if time.time() - t0 > wait_s:
+                raise UserError(f"{path}: the pair's plan cannot be read; remove it to plan again, or give --code=gpu|stream")
+            time.sleep(1.0)
+
+
+def choose(code, problem, turns=None, pair_file=None, checkpoint_code=None, machine=None, by="", log=print):
+    """What a half runs with (module docstring, RunChoice). code: "auto", "gpu" or "stream" (None: "auto"); turns: True (forced,
+    --gpu-turns), False (forced off) or None (forced code: off; auto: as planned); pair_file: the pair's pair_plan.json (None: no
+    pair, e.g. the External job, which plans once for both halves); checkpoint_code: the objective named by this half's
+    passes checkpoint (optimise.passes.code_of_checkpoint), or None; machine: for tests (None: machine.detect()); by: who plans
+    (recorded in the pair's file)."""
+    code = "auto" if code is None else code
+    if code not in CODES:
+        raise UserError(f"--code={code}: auto, gpu or stream (the CPU path was removed)")
+    if code != "auto":
+        return RunChoice(code, bool(turns), source=f"--code={code}" + (", --gpu-turns" if turns else ""))
+    if pair_file is not None and os.path.exists(str(pair_file)):
+        ch = _read_choice(pair_file)
+    else:
+        if machine is None:
+            from sfsc_refine import machine as mc
+            machine = mc.detect()
+        p = plan(machine, problem)
+        if p.code is None:
+            raise UserError("the planner found no way to run on this machine: " + p.text()
+                            + "\n(give --code=gpu|stream to run anyway; the setting gpu_memory_gb sets the GPU memory to use)")
+        ch = RunChoice(p.code, p.halves == "turns", p.gbatch, p.sbatch, p.cache_gb if p.code == "stream" else None,
+                       source="planned: " + "; ".join(p.reason))
+        if pair_file is not None:                      # the first half of the pair: its plan is the pair's
+            os.makedirs(os.path.dirname(str(pair_file)), exist_ok=True)
+            try:
+                fd = os.open(str(pair_file), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:                    # the other half was first after all: use its plan
+                ch = _read_choice(pair_file)
+            else:
+                with os.fdopen(fd, "w") as f:
+                    json.dump(dict(choice=asdict(ch), plan=p.as_dict(), problem=asdict(problem), by=by,
+                                   made=time.strftime("%Y-%m-%d %H:%M:%S")), f, indent=1)
+    if checkpoint_code is not None and checkpoint_code != ch.code:   # resume with the objective the checkpoint was made with
+        log(f"[plan] this half's checkpoint was made with objective {checkpoint_code}; kept so that it resumes (the plan says "
+            f"{ch.code}); batches as before 11 Dec 2026")
+        ch = RunChoice(checkpoint_code, ch.turns, source=f"the checkpoint's objective ({ch.source})")
+    if turns and not ch.turns:
+        ch = RunChoice(ch.code, True, ch.gbatch, ch.sbatch, ch.cache_gb, ch.source + "; --gpu-turns")
+    elif turns is False and ch.turns:
+        ch = RunChoice(ch.code, False, ch.gbatch, ch.sbatch, ch.cache_gb, ch.source + "; turns off (forced)")
+    return ch
+
+
+def record(folder, problem, choice=None, log=print):
+    """The machine, the plan for `problem` and what the run uses (`choice`, a RunChoice), written to <folder>/plan.json and
+    logged. A failure of the planner here is logged and never stops the run (the choice was made before)."""
     try:
         from sfsc_refine import machine as mc
         mach = mc.detect()
         p = plan(mach, problem)
         with open(os.path.join(str(folder), "plan.json"), "w") as f:
-            json.dump(dict(advisory=True, machine=mc.as_dict(mach), problem=asdict(problem), plan=p.as_dict()), f, indent=1)
-        log("[plan] advisory (the run uses its own settings): " + p.text().replace("\n", "; "))
+            json.dump(dict(machine=mc.as_dict(mach), problem=asdict(problem), plan=p.as_dict(),
+                           used=None if choice is None else asdict(choice)), f, indent=1)
+        if choice is not None:
+            log("[plan] used: " + choice.text())
+        log("[plan] the planner on this machine now: " + p.text().replace("\n", "; "))
         return p
-    except Exception as e:                       # noqa: BLE001 (advisory: never stops a run)
-        log(f"[plan] the planner failed (advisory; the run goes on): {type(e).__name__}: {e}")
+    except Exception as e:                       # noqa: BLE001 (a record: never stops a run)
+        log(f"[plan] the planner failed (the run goes on with its choice): {type(e).__name__}: {e}")
         return None
 
 

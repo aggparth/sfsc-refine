@@ -173,7 +173,8 @@ def test_half_names(tmp_path):
 def test_external_job_k_settings():
     from sfsc_refine.relion import external_job as ej
     k = ej.settings({})
-    assert (k["k0"], k["every"], k["dynamic"], k["gpu_turns"]) == ("ab", 5, True, True)
+    assert (k["k0"], k["every"], k["dynamic"], k["gpu_turns"]) == ("ab", 5, True, None)      # turns: as planned (11 Dec 2026)
+    assert ej.settings({"gpu_turns": "0"})["gpu_turns"] is False and ej.settings({"gpu_turns": "1"})["gpu_turns"] is True
     assert ej.settings({"k_update": "0"})["dynamic"] is False
     assert ej.settings({"k_stop": "converged"})["every"] == 5
     for removed in ({"k_stop": "count"}, {"k_saturate": "3"}):
