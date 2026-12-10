@@ -152,9 +152,19 @@ def collect(out):
     return rec
 
 
+from sfsc_refine.utils.cli import Options                       # noqa: E402
+
+# every option main reads (tests/cpu/test_cli.py checks this); anything else stops the program
+OPTIONS = Options(values=("scratch", "methods", "clusters", "dataset", "halves", "n", "cap", "threads", "eman2-iters",
+                          "eman2-settle", "eman2-settle-run", "resume"),
+                  flags=("init", "allow-dirty"),
+                  prog="sfsc-eman2-simulated")
+
+
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
+    OPTIONS.check()                           # stops on an unknown or malformed option
     from sfsc_refine.utils import run_folder as B
     from sfsc_refine.utils import provenance as provenance
     from sfsc_refine.utils import paths as runs

@@ -455,9 +455,19 @@ def common_spread(R, Rt):
 
 
 
+from sfsc_refine.utils.cli import Options                       # noqa: E402
+
+# every option main reads (tests/cpu/test_cli.py checks this); anything else stops the program
+OPTIONS = Options(values=("n", "D", "noise", "scratch", "resume", "tag", "dataset", "clusters", "set", "data", "mode",
+                          "halves", "K", "margin", "max-shift", "schedule", "relion-work"),
+                  flags=("selftest", "selftest-dk"),
+                  prog="sfsc-global-search")
+
+
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
+    OPTIONS.check()                           # stops on an unknown or malformed option
     args = dict(a.lstrip("-").split("=", 1) for a in sys.argv[1:] if "=" in a)
     if "--selftest" in sys.argv:
         sys.exit(0 if selftest(int(args.get("n", 32)), int(args.get("D", 33)), float(args.get("noise", 1.0))) else 1)

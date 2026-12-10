@@ -674,9 +674,19 @@ def run_relion_local(name, out, mpi, threads, n_lim, iters, prepare=False, impor
           f"{model[0].get('rlnCurrentResolution') if model else '?'} A at {px} A per pixel)", flush=True)
 
 
+from sfsc_refine.utils.cli import Options                       # noqa: E402
+
+# every option main reads (tests/cpu/test_cli.py checks this); anything else stops the program
+OPTIONS = Options(values=("scratch", "resume", "set", "method", "start", "data", "n", "max-iter", "iter", "halves", "threads",
+                          "sym", "mpi", "imported-from", "relion-build", "gpu", "import-from", "retries", "relion-set"),
+                  flags=("allow-dirty", "prepare-only"),
+                  prog="sfsc-baselines-real")
+
+
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
+    OPTIONS.check()                           # stops on an unknown or malformed option
     from sfsc_refine.utils import run_folder as B
     from sfsc_refine.utils import provenance as provenance
     from sfsc_refine.utils import paths as runs

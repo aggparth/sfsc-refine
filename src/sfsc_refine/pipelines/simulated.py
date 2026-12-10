@@ -100,13 +100,27 @@ def run_half(Ph, mask, R0, tau0, d, cap, fast_variant, k_update):
                         f"(pipelines.simulated --code={'stream' if STREAM else 'gpu'})")
 
 
+def _options():
+    from sfsc_refine.utils.cli import Options
+    gone = "not in this package (removed: soft poses, FSC-weighted shells, the pose prior, the shift switches, the count stop)"
+    return Options(values=("dataset", "resume", "start", "source", "clusters", "halves", "cap", "n", "code", "k0", "k-rule",
+                           "k-stop", "k-update", "relion-work"),
+                   flags=("init", "gpu-turns", "restart-best"),
+                   removed={k: gone for k in ("soft", "prior", "shift-shells", "freeze-shifts-after-pass", "k-saturate", "fscw",
+                                              "fscw-relion")},
+                   prog="sfsc-simulated")
+
+
+OPTIONS = _options()
+
+
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
     from sfsc_refine.utils import run_folder as B
     from sfsc_refine.utils import provenance as provenance
     from sfsc_refine.utils import paths as runs
-    args = dict(a.lstrip("-").split("=", 1) for a in sys.argv[1:] if "=" in a)
+    args = OPTIONS.parse(sys.argv[1:])        # stops on an unknown, removed or malformed option
     dataset = args["dataset"]
     provenance.require_clean_tree(False)
     prov_files = [config.package_file(__file__), "relion/iterations.py", "pipelines/simulated_eman2.py", "optimise/trans_align.py",
@@ -130,9 +144,6 @@ def main():
     want = args.get("halves", "A,B").split(",")
     cap = int(args.get("cap", CAP))
     n_half = int(args["n"]) if "n" in args else None
-    removed = sorted(({"soft", "prior", "shift-shells", "freeze-shifts-after-pass", "k-saturate"} & set(args))
-                     | ({"fscw", "--fscw", "--fscw-relion"} & set(sys.argv[1:])))
-    assert not removed, f"options not in this package (no soft poses, FSC-weighted shells, pose prior, shift switches, count stop): {removed}"
     code = args.get("code", "gpu")                # gpu | stream
     global STREAM
     if code == "stream":                         # --code=gpu with the streamed objective (same checks, same folder names)

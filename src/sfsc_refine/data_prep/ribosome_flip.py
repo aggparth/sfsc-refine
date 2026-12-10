@@ -63,9 +63,17 @@ def arg(name, default):
     return default
 
 
+from sfsc_refine.utils.cli import Options                       # noqa: E402
+
+# every option main reads (tests/cpu/test_cli.py checks this); anything else stops the program
+OPTIONS = Options(values=("src", "dst", "labels", "signs"),
+                  prog="sfsc-prep-ribosome-flip")
+
+
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
+    OPTIONS.check()                           # stops on an unknown or malformed option
     src = os.path.join(config.get("data"), arg("src", "ribosome_aligned_bin2"))
     dst = os.path.join(config.get("data"), arg("dst", "ribosome_aligned_bin2_flip2"))
     signs_run = arg("signs", None)

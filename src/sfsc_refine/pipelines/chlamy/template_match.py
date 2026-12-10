@@ -76,9 +76,18 @@ def tm_input(proj, star):
     return os.path.join(dst, "tomograms.star")
 
 
+from sfsc_refine.utils.cli import Options                       # noqa: E402
+
+# every option main reads (tests/cpu/test_cli.py checks this); anything else stops the program
+OPTIONS = Options(values=("project", "stage", "tomograms"),
+                  flags=("dry",),
+                  prog="sfsc-chlamy-template-match")
+
+
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
+    OPTIONS.check()                           # stops on an unknown or malformed option
     proj, dry, stage = arg("project"), "--dry" in sys.argv, arg("stage", "all")
     if stage in ("match", "extract", "all"):
         config.require("pytom_bin")

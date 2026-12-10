@@ -56,9 +56,18 @@ def set_option(template, key, value, out):
     open(out, "w").write("\n".join(lines) + "\n")
 
 
+from sfsc_refine.utils.cli import Options                       # noqa: E402
+
+# every option main reads (tests/cpu/test_cli.py checks this); anything else stops the program
+OPTIONS = Options(values=("project", "stages", "from"),
+                  flags=("dry",),
+                  prog="sfsc-chlamy-pipeline")
+
+
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
+    OPTIONS.check()                           # stops on an unknown or malformed option
     config.require("relion5py_bin")
     proj = arg("project")
     dry = "--dry" in sys.argv

@@ -176,6 +176,22 @@ def run_half(Ph, mask, R0, d, cap, k_update, tau0=None):
                         f"(pipelines.real_data --code={'stream' if STREAM else 'gpu'})")
 
 
+def _options():
+    from sfsc_refine.utils.cli import Options
+    gone = "not in this package (removed: symmetry, soft poses, the pose prior, the shift switches, phase-null, step-scale, " \
+           "transform, a given K, the count stop)"
+    return Options(values=("resume", "set", "halves", "tag", "code", "data", "cap", "start-from", "start-run", "k-update", "k0",
+                           "k-rule", "k-stop", "n", "scratch"),
+                   flags=("init", "restart-best", "gpu-turns", "allow-dirty"),
+                   removed={k: gone for k in ("method", "sym", "sym-axis", "sym-noise", "soft", "prior", "shift-shells",
+                                              "freeze-shifts-after-pass", "phase-null", "seed", "step-scale", "transform", "K",
+                                              "k-saturate")},
+                   prog="sfsc-real")
+
+
+OPTIONS = _options()
+
+
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
@@ -184,7 +200,7 @@ def main():
     from sfsc_refine.utils import provenance as provenance
     from sfsc_refine.utils import paths as runs
     from pathlib import Path
-    args = dict(a.lstrip("-").split("=", 1) for a in sys.argv[1:] if "=" in a)
+    args = OPTIONS.parse(sys.argv[1:])        # stops on an unknown, removed or malformed option
     scratch = args.get("scratch")
     provenance.require_clean_tree("--allow-dirty" in sys.argv or scratch is not None)
     prov_files = [config.package_file(__file__), "data_prep/ribosome.py", "optimise/trans_align.py", "optimise/passes.py",
@@ -204,10 +220,6 @@ def main():
     want = args.get("halves", "A,B").split(",")
     cap = int(args.get("cap", CAP))
     n_half = int(args["n"]) if "n" in args else None
-    removed = sorted({"method", "sym", "sym-axis", "sym-noise", "soft", "prior", "shift-shells", "freeze-shifts-after-pass",
-                      "phase-null", "seed", "step-scale", "transform", "K", "k-saturate"} & set(args))
-    assert not removed, (f"options not in this package (removed: symmetry, soft poses, the pose prior, the shift switches, "
-                         f"phase-null, step-scale, transform, a given K, the count stop): {removed}")
     method = "trans"                                            # ours + shifts; the output folder is trans_<tag>
     code = args.get("code", "gpu")                              # gpu | stream
     if code == "stream":                                        # the GPU path with the streamed objective

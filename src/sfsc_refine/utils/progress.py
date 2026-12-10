@@ -545,16 +545,25 @@ def resolve(arg):
     return out
 
 
+def _options():
+    from sfsc_refine.utils.cli import Options
+    return Options(values=("every",), flags=("follow",), positional=1, prog="sfsc-watch")
+
+
+OPTIONS = _options()
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if any(a in ("-h", "--help") for a in argv):
         print("sfsc-watch FOLDER [--follow] [--every=SECONDS]\n\n" + __doc__)
         return 0
-    opts = dict(a[2:].split("=", 1) if "=" in a else (a[2:], "1") for a in argv if a.startswith("--"))
+    opts = OPTIONS.parse(argv)
+    if "--follow" in argv:
+        opts["follow"] = "1"
     pos = [a for a in argv if not a.startswith("--")]
-    bad = set(opts) - {"follow", "every"}
-    if bad or len(pos) != 1:
-        raise SystemExit("sfsc-watch FOLDER [--follow] [--every=SECONDS]" + (f"; unknown option(s) {sorted(bad)}" if bad else ""))
+    if len(pos) != 1:
+        raise SystemExit("sfsc-watch FOLDER [--follow] [--every=SECONDS]")
     every = float(opts.get("every", 30))
     while True:
         folders = resolve(pos[0])

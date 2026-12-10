@@ -252,9 +252,19 @@ def select_rows(text, classes):
     return "\n".join(out) + "\n", counts
 
 
+from sfsc_refine.utils.cli import Options                       # noqa: E402
+
+# every option main reads (tests/cpu/test_cli.py checks this); anything else stops the program
+OPTIONS = Options(values=("check", "classes", "iter", "mask_blob", "prefix", "ref_class", "refine_iter_max", "steps",
+                          "threshold", "tomos", "T"),
+                  flags=("dry",),
+                  prog="sfsc-chlamy-relion-steps")
+
+
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
+    OPTIONS.check()                           # stops on an unknown or malformed option
     config.require("relion_host", "chlamy_relion_run", "chlamy_project")
     if arg("check") is not None:
         return check(arg("check"))

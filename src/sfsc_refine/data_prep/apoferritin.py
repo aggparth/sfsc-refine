@@ -217,9 +217,16 @@ def strip_defocus(w, tilt, res):
     return out
 
 
+from sfsc_refine.utils.cli import Options                       # noqa: E402
+
+# every option main reads (tests/cpu/test_cli.py checks this); anything else stops the program
+OPTIONS = Options(prog="sfsc-prep-apoferritin")
+
+
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
+    OPTIONS.check()                           # stops on an unknown or malformed option
     from sfsc_refine.fsc import wedge_average as fa
     from sfsc_refine.pipelines import simulated_eman2 as fca
     from sfsc_refine.fsc import halfmap as hs

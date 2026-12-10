@@ -27,9 +27,17 @@ GAIN1 = {"06042022_BrnoKrios_Arctis_grid5_Position_12": "tomo50", "02122021_Brno
 BR = re.compile(r"\[(.+?)\]")
 
 
+from sfsc_refine.utils.cli import Options                       # noqa: E402
+
+# every option main reads (tests/cpu/test_cli.py checks this); anything else stops the program
+OPTIONS = Options(values=("project",),
+                  prog="sfsc-chlamy-prepare")
+
+
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
+    OPTIONS.check()                           # stops on an unknown or malformed option
     proj = [a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--project=")][0]
     out = os.path.join(proj, "rawdata")
     os.makedirs(out, exist_ok=True)

@@ -181,16 +181,22 @@ def record(folder, problem, log=print):
         return None
 
 
+def _options():
+    from sfsc_refine.utils.cli import Options
+    return Options(values=("n", "box", "wvol-box"), flags=("one-half", "host-float32", "json"), prog="sfsc-plan")
+
+
+OPTIONS = _options()
+
+
 def main():
     """sfsc-plan --n=N --box=D [--wvol-box=S] [--one-half] [--host-float32] [--json]: the plan for this machine."""
     import sys
     from sfsc_refine import machine as mc
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__ + "\n" + main.__doc__)
-    a = dict(x.lstrip("-").split("=", 1) if "=" in x else (x.lstrip("-"), "1") for x in sys.argv[1:])
-    known = {"n", "box", "wvol-box", "one-half", "host-float32", "json"}
-    if set(a) - known:
-        raise SystemExit(f"unknown option(s) {sorted(set(a) - known)}; known: {sorted(known)}")
+    a = OPTIONS.parse(sys.argv[1:])
+    a.update({f: "1" for f in ("one-half", "host-float32", "json") if f"--{f}" in sys.argv[1:]})
     if "n" not in a or "box" not in a:
         raise SystemExit("--n=N (particles per half) and --box=D are needed")
     pr = Problem(int(a["n"]), int(a["box"]), int(a["wvol-box"]) if "wvol-box" in a else None, together="one-half" not in a,

@@ -796,9 +796,18 @@ def reuse_filter(out, profile, arg):
 # ------------------------------------------------------------------------------------------------------------------ report
 
 
+from sfsc_refine.utils.cli import Options                       # noqa: E402
+
+# every option main reads (tests/cpu/test_cli.py checks this); anything else stops the program
+OPTIONS = Options(values=("resume", "scratch", "sets", "profile", "pass", "reuse", "phase", "units", "workers"),
+                  flags=("final", "start"),
+                  positional=1, prog="sfsc-relion-score")
+
+
 def main():
     from sfsc_refine.utils.cli import exit_if_help
     exit_if_help(__doc__)                     # -h / --help: print the module's description and stop
+    OPTIONS.check()                           # stops on an unknown or malformed option
     args = dict(a.lstrip("-").split("=", 1) for a in sys.argv[2:] if "=" in a)
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     from sfsc_refine.objective import shell_sfsc as oc

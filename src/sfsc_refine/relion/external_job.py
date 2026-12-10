@@ -68,6 +68,24 @@ def args_of(argv):
     return a
 
 
+# the labels this job reads (RELION gives o, in_parts, in_3dref, in_mask, j; the rest are the job's own labels)
+LABELS = {"o", "in_parts", "in_3dref", "in_mask", "j", "cap", "max_passes", "sbatch", "gbatch", "weps", "opt_set", "k0", "k_update",
+          "gpu_turns", "ram_margin", "k", "halves", "k_stop", "_child"}
+
+
+def check_labels(a, log):
+    """A label close to one of LABELS (a misspelling: --gpu_turn, --k_updat) stops the job; another unknown label (RELION may add
+    its own) is reported in run.out and not used. Removed labels stop the job with the reason."""
+    import difflib
+    if "k_saturate" in a:
+        raise ValueError("--k_saturate was removed (the count stop); Dynamic K stops when converged")
+    for k in sorted(set(a) - LABELS):
+        near = difflib.get_close_matches(k, sorted(LABELS - {"_child"}), n=1, cutoff=0.75)
+        if near:
+            raise ValueError(f"unknown label --{k} (did you mean --{near[0]}?); labels: {' '.join('--' + x for x in sorted(LABELS - {'_child'}))}")
+        log(f"[in] label --{k} is not used by this job (ignored)")
+
+
 def settings(a):
     """The K settings from the labels (defaults: starting K between halves, Dynamic K between halves)."""
     k = dict(k0=a.get("k0", "ab"), every=int(a.get("k_update", 5)), rule="gold", stop="converged",   # rule, stop: recorded only
@@ -285,6 +303,7 @@ def main():
             os.remove(os.path.join(out, f))
     rec = dict(started=time.strftime("%F %T"), argv=sys.argv, cwd=os.getcwd())
     try:
+        check_labels(a, log)                                    # a misspelt label stops the job (RELION_JOB_EXIT_FAILURE)
         from sfsc_refine.io import relion5 as rio
         ps = rio.Rel5Particles(a["in_parts"], project_dir=os.getcwd())
         is3d, pre = ps.is_3d_premultiplied()
