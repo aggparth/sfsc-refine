@@ -4,19 +4,22 @@ src/sfsc_refine/memory_calibration.json.
 
 Each measurement is the peak of CuPy's memory pool (the largest used bytes right after any allocation) over one pass of 3
 accepted steps (optimise.passes.run_pass: the pipelines' switches, shifts on, shells 1-K) on synthetic particles
-(tests/gpu/gpu_inputs.synthetic), for a grid of boxes, particle counts and batches. The coefficients are fitted by non-negative
-least squares, per voxel of the box (V = D^3):
-  gpu       peak / V = GPU_PARTICLE n + GPU_GBATCH gbatch + GPU_FIXED
-  stream    peak / V = STREAM_SBATCH sbatch + STREAM_GBATCH gbatch + STREAM_FIXED            (no coefficient cache)
-  stream with weight volumes (RELION's box s = D - 1), the same grid and form with its own coefficients
-            peak / V = STREAM_WVOL_SBATCH sbatch + STREAM_WVOL_GBATCH gbatch + STREAM_WVOL_FIXED
-            (the weight-volume gradient holds other arrays than the plain one, fewer per batched particle, so its peak is not
-            the plain peak plus a term for the weight volumes; 10 Dec 2026: a single added term fitted 0 and overestimated by 40 %)
+(tests/gpu/gpu_inputs.synthetic), for a grid of boxes, particle counts and batches. Before each measurement the pool is emptied
+and CuPy's cuFFT plan cache cleared (the plans' work areas come from the pool: cached plans of earlier measurements would sit in
+the baseline, so a measurement would depend on the ones before it). Per voxel of the box (V = D^3):
+  gpu       peak / V = GPU_PARTICLE n + GPU_GBATCH gbatch + GPU_FIXED          (non-negative least squares)
+  stream    the larger of the evaluation step and the gradient step (measured 10 Dec 2026: the peak rises with the evaluation
+            batch only where the evaluation step is the larger one; a sum of the two terms was off by -15..+8 %):
+            peak / V = max(STREAM_EVAL_FIXED + STREAM_EVAL_SBATCH sbatch, STREAM_GRAD_FIXED + STREAM_GRAD_GBATCH gbatch)
+            (no coefficient cache), fitted by least squares on the relative error, then all four multiplied by the one factor
+            (>= 1) that makes no measurement larger than the fit: an upper bound on the grid
+  stream with weight volumes (RELION's box s = D - 1): the same grid, form and fit with its own coefficients STREAM_WVOL_...
+            (the weight-volume gradient holds other arrays than the plain one, fewer per batched particle)
   COEF      a run with a coefficient cache of CACHE_PARTICLES particles: the excess over the run without / (cached V); the
             counted value is 64 (float64 on the 2x grid); stored as COEF_measured for the record, the planner keeps the count
 CONTEXT_GB: GPU memory in use (nvidia-smi) at the end, less before CuPy started, less what CuPy's pool still holds: the CUDA
 context and the cuBLAS / cuFFT handles. On WSL2 nvidia-smi counts the whole GPU, so nothing else may start or stop meanwhile.
-The file keeps every measurement, the fit and its largest relative error (the planner's margin, 10 %, must cover it).
+The file keeps every measurement, the fits, the streamed fits' factors and their relative errors on the grid (min, max).
 
 Run with the GPU otherwise idle, from the repository root (minutes; not yet timed):
     PYTHONPATH=src python tests/gpu/calibrate_memory.py
@@ -70,6 +73,7 @@ class PeakPool:
     def reset(self):
         import gc
         gc.collect()
+        self.cp.fft.config.get_plan_cache().clear()          # cached plans hold work areas from the pool
         self.pool.free_all_blocks()
         self.peak = self.pool.used_bytes()
 
@@ -104,6 +108,24 @@ def measure(peak, code, D, n, gbatch, sbatch=40, wvol=False, cache_particles=0):
     return used
 
 
+def fit_larger_step(rows):
+    """(EVAL_FIXED, EVAL_SBATCH, GRAD_FIXED, GRAD_GBATCH), the factor and the (min, max) relative error of
+    peak / V = max(EVAL_FIXED + EVAL_SBATCH sbatch, GRAD_FIXED + GRAD_GBATCH gbatch): least squares on the relative error
+    (non-negative coefficients, the better of two starts), then every coefficient times the factor that lifts the fit onto the
+    largest measured / fitted ratio (>= 1; the form is homogeneous, so no measured point is above the result)."""
+    from scipy.optimize import least_squares
+    sb = np.array([r["sbatch"] for r in rows], dtype=float)
+    gb = np.array([r["gbatch"] for r in rows], dtype=float)
+    y = np.array([r["peak_bytes"] / r["D"] ** 3 for r in rows])
+    f = lambda q: np.maximum(q[0] + q[1] * sb, q[2] + q[3] * gb)
+    starts = ([y.min(), 0.0, y.min(), (y.max() - y.min()) / max(gb.max() - gb.min(), 1.0)], [500.0, 12.0, 500.0, 250.0])
+    best = min((least_squares(lambda q: (f(q) - y) / y, x0=x0, bounds=(0, np.inf)) for x0 in starts), key=lambda r: r.cost)
+    factor = max(1.0, float(np.max(y / f(best.x))))
+    q = best.x * factor
+    e = (f(q) - y) / y
+    return q, factor, (float(e.min()), float(e.max()))
+
+
 def main():
     from scipy.optimize import nnls
     t0 = time.time()
@@ -135,26 +157,25 @@ def main():
     A = np.array([[r["n"], r["gbatch"], 1.0] for r in rows["gpu"]])
     y = np.array([r["peak_bytes"] / r["D"] ** 3 for r in rows["gpu"]])
     cg, _ = nnls(A, y)
-    B = np.array([[r["sbatch"], r["gbatch"], 1.0] for r in rows["stream"]])
-    z = np.array([r["peak_bytes"] / r["D"] ** 3 for r in rows["stream"]])
-    cs, _ = nnls(B, z)
-    Bw = np.array([[r["sbatch"], r["gbatch"], 1.0] for r in rows["wvol"]])
-    zw = np.array([r["peak_bytes"] / r["D"] ** 3 for r in rows["wvol"]])
-    cw, _ = nnls(Bw, zw)
+    cs, fs, es = fit_larger_step(rows["stream"])
+    cw, fw, ew = fit_larger_step(rows["wvol"])
     c0, c1 = rows["cache"]
     coef = (c1["peak_bytes"] - c0["peak_bytes"]) / (CACHE_PARTICLES * c1["D"] ** 3)
-    fit = dict(GPU_PARTICLE=cg[0], GPU_GBATCH=cg[1], GPU_FIXED=cg[2], STREAM_SBATCH=cs[0], STREAM_GBATCH=cs[1],
-               STREAM_FIXED=cs[2], STREAM_WVOL_SBATCH=cw[0], STREAM_WVOL_GBATCH=cw[1], STREAM_WVOL_FIXED=cw[2])
+    fit = dict(GPU_PARTICLE=cg[0], GPU_GBATCH=cg[1], GPU_FIXED=cg[2])
+    for k, c in (("STREAM_", cs), ("STREAM_WVOL_", cw)):
+        fit.update({k + "EVAL_FIXED": c[0], k + "EVAL_SBATCH": c[1], k + "GRAD_FIXED": c[2], k + "GRAD_GBATCH": c[3]})
     if context is not None:
         fit["CONTEXT_GB"] = context
-    err = dict(gpu=float(np.max(np.abs(A @ cg - y) / y)), stream=float(np.max(np.abs(B @ cs - z) / z)),
-               stream_wvol=float(np.max(np.abs(Bw @ cw - zw) / zw)))
+    err = dict(gpu=float(np.max(np.abs(A @ cg - y) / y)))
+    rel = dict(stream=dict(factor=round(fs, 4), min=round(es[0], 4), max=round(es[1], 4)),
+               stream_wvol=dict(factor=round(fw, 4), min=round(ew[0], 4), max=round(ew[1], 4)))
     import sfsc_refine
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(sfsc_refine.__file__))))
     commit = subprocess.run(["git", "-C", root, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
     gpu = cp.cuda.runtime.getDeviceProperties(0)["name"]
     gpu = gpu.decode() if isinstance(gpu, bytes) else gpu
-    out = dict({k: round(float(v), 3) for k, v in fit.items()}, COEF_measured=round(float(coef), 3), max_relative_error=err,
+    out = dict({k: float(np.ceil(float(v) * 1000) / 1000) for k, v in fit.items()}, COEF_measured=round(float(coef), 3), max_relative_error=err,
+               streamed_fit=rel,
                measured_on=f"{gpu}, CuPy {cp.__version__}, commit {commit}, {time.strftime('%Y-%m-%d')}",
                seconds=round(time.time() - t0), steps_per_measurement=STEPS, measurements=rows)
     path = os.path.join(root, "src", "sfsc_refine", "memory_calibration.json")

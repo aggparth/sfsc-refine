@@ -2,9 +2,11 @@
 
 With a calibration file (src/sfsc_refine/memory_calibration.json, made by tests/gpu/calibrate_memory.py on this kind of GPU),
 the model's estimate for three cases outside the calibration grid (box 33; gpu with 24 particles, gradient batch 4; stream with
-evaluation batch 15, gradient batch 2, with and without weight volumes) must be within 15 % of the peak of CuPy's memory pool
-measured the same way as in the calibration. The planner's margin is 10 % (20 % on WSL2); an estimate off by more than 15 %
-means the calibration is stale or the model's form is wrong. Skipped without CuPy, a CUDA device or a calibration file.
+evaluation batch 15, gradient batch 2, with and without weight volumes) is checked against the peak of CuPy's memory pool
+measured the same way as in the calibration: within 15 % (gpu, stream), or, with weight volumes, not below the measured peak
+and at most 25 % above it (its fit is lifted to an upper bound of the grid, and an overestimate only costs batch size). The
+planner's margin is 10 % (20 % on WSL2); a failure means the calibration is stale or the model's form is wrong. Skipped without
+CuPy, a CUDA device or a calibration file.
 """
 import os
 import sys
@@ -41,9 +43,13 @@ def peak():
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: f"{c['code']}{'-wvol' if c.get('wvol') else ''}")
-def test_footprint_within_15_percent(peak, case):
+def test_footprint_matches_the_measured_peak(peak, case):
     c = dict(case)
     code, D, n, g = c.pop("code"), c.pop("D"), c.pop("n"), c.pop("gbatch")
     measured = cm.measure(peak, code, D, n, g, **c)
     est = pl.footprint(code, n, D, gbatch=g, sbatch=c.get("sbatch", 40), wvol_box=D - 1 if c.get("wvol") else None)
-    assert abs(est - measured) <= 0.15 * measured, f"estimate {est / 2 ** 20:.1f} MiB, measured {measured / 2 ** 20:.1f} MiB"
+    msg = f"estimate {est / 2 ** 20:.1f} MiB, measured {measured / 2 ** 20:.1f} MiB"
+    if c.get("wvol"):
+        assert measured <= est <= 1.25 * measured, msg
+    else:
+        assert abs(est - measured) <= 0.15 * measured, msg
