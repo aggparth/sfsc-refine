@@ -5,7 +5,8 @@ integers; the array is the one `mrcfile` returns. `WRITE_mrc(filename, im)` writ
 stores only the dimensions and the mode.
 
 The header is 56 native-endian 4-byte integers (dimensions in the first three, the mode in the fourth) followed by 10 text lines
-of 80 characters. Supported modes: 0 (8-bit signed), 1 (16-bit signed), 2 (32-bit float), 6 (16-bit unsigned).
+of 80 characters, then the extended header (NSYMBT bytes, skipped). Supported modes: 0 (8-bit signed), 1 (16-bit signed),
+2 (32-bit float), 6 (16-bit unsigned).
 
 Was: read_write_mrc.py.
 """
@@ -34,33 +35,19 @@ def WRITE_mrc(filename, im, num_ints=56, sizeof_int=4, num_chars=800):
         f.write(im.tobytes())
     print("Saved")
     
+MODES = {0: "b", 1: "h", 2: "f4", 6: "H"}     # header mode -> numpy dtype (native byte order)
+
+
 def READ_mrc(filename):
-    """Return the volume stored in `filename` as an array of shape (nz, ny, nx); dtype follows the header mode."""
+    """Return the volume stored in `filename` as an array of shape (nz, ny, nx); dtype follows the header mode.
+
+    The data start after the 1024-byte header and the extended header, whose length in bytes is header word 24 (NSYMBT;
+    0 in the data sets' own files, non-zero in some IMOD and RELION outputs). An unsupported mode raises ValueError."""
     filename = str(filename)
-    input_image = open(filename,'rb')
-
-    num_ints = 56
-    sizeof_int = 4
-    nlines_header = 10
-    num_chars = 80
-    head1 = input_image.read(num_ints*sizeof_int) # read 56 long ints
-    head2 = input_image.read(nlines_header*num_chars) #read 10 lines of 80 chars
-    byte_pattern='=' + 'l'*num_ints   #'=' required to get machine independent standard size
-    dim = struct.unpack(byte_pattern, head1)[:3][::-1]
-    imagetype=struct.unpack(byte_pattern,head1)[3]  #0: 8-bit signed, 1:16-bit signed, 2: 32-bit float, 6: unsigned 16-bit (non-std)
-    #print("Imagetype = {}".format(imagetype ))
-    if (imagetype == 0):
-        imtype='b'
-    elif (imagetype ==1):
-        imtype='h'
-    elif (imagetype ==2):
-        imtype='f4'
-    elif (imagetype ==6):
-        imtype='H'
-    else:
-        type='unknown'   #should put a fail here
-
-    num_voxels = dim[0]*dim[1]*dim[2]
-    image_data = np.fromfile(file=input_image,dtype=imtype,count=num_voxels).reshape(dim)
-    input_image.close()
-    return image_data
+    with open(filename, "rb") as f:
+        words = struct.unpack("=" + "l" * 56, f.read(56 * 4))    # '=': standard 4-byte integers on every platform
+        dim, mode, nsymbt = words[:3][::-1], words[3], words[23]
+        if mode not in MODES:
+            raise ValueError(f"{filename}: MRC mode {mode} is not supported (supported: {sorted(MODES)})")
+        f.seek(1024 + nsymbt)
+        return np.fromfile(f, dtype=MODES[mode], count=dim[0] * dim[1] * dim[2]).reshape(dim)
