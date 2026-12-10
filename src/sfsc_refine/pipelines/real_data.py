@@ -11,7 +11,8 @@ K, the number of Fourier shells the objective uses, is measured by RELION betwee
 the starting K from the FSC of half A against half B at the start poses, then again every --dynamic-k-every accepted steps (5; 0
 keeps the starting K) and wherever the optimiser stops; K only rises, and a rise at a stop continues the run on the new shells.
 The two halves exchange their poses through a sync folder, so half A and half B run as two processes at the same time
-(--halves=A and --halves=B). --starting-k chooses how the starting K is computed: rule (default), by Dynamic K's own
+(--halves=A and --halves=B); a half waiting for the other stops when the other has stopped or has written no heartbeat for
+15 minutes (k_selection.pair; setting partner_timeout_min). --starting-k chooses how the starting K is computed: rule (default), by Dynamic K's own
 between-halves check at the start poses; between-halves, once from both halves' start poses (k_selection.kratchet.gold_k0),
 cached per set and start. --restart-best lets each pass continue from its best state (under test). --gpu-turns makes the two
 halves take turns on the GPU (with --code=auto the plan may also choose turns). Old spellings still work, with a note: --start-from (now --start), --k0=ab
@@ -306,25 +307,27 @@ def main():
                 naming.write_arm_config(d, "sfsc-real", name, name, h, folder)   # what this arm is
                 if scratch is None:                         # this invocation's code, in the arm folder (see oc.write_arm_provenance)
                     oc.write_arm_provenance(str(d), prov_files, dict(arm=key))
+                from sfsc_refine.k_selection import pair as kp  # the pair's sync folder: plan, GPU turn, starting K, heartbeat
+                pair = kp.HalfPair(out / name / f"kr_sync_{folder}", h, log=lambda m: print(m, flush=True), log_file=lf.name).start()
                 from sfsc_refine.optimise import passes as tp   # the objective, batches and turns (plan.choose), in plan.json;
-                sync = out / name / f"kr_sync_{folder}"             # the pair's plan in its sync folder
-                n_max = max(len(ii if n_half is None else ii[:n_half]) for ii in fca.halves(len(P)).values())
-                problem = pl.Problem(n_max, P.shape[-1])
-                choice = pl.choose(code, problem, turns=True if "--gpu-turns" in sys.argv else None, pair_file=sync / "pair_plan.json",
+                n_max = max(len(ii if n_half is None else ii[:n_half]) for ii in fca.halves(len(P)).values())   # the pair's plan
+                problem = pl.Problem(n_max, P.shape[-1])                                                         # in its sync folder
+                choice = pl.choose(code, problem, turns=True if "--gpu-turns" in sys.argv else None, pair_file=pair.plan_file,
                                    checkpoint_code=tp.code_of_checkpoint(d), by=f"half {h}", log=lambda m: print(m, flush=True))
                 pl.record(d, problem, choice, log=lambda m: print(m, flush=True))
                 print(f"[{key}] {len(sel)} particles, start {time.strftime('%H:%M')}", flush=True)
                 t0 = time.time()
                 R0h, tau0, sinfo = (R0_all[sel], None, {}) if start is None else eman2_start(src, name, h, sel, R0_all, start)
                 from sfsc_refine.k_selection import kratchet as krm   # K0 and every later K by RELION, between the halves
-                kr_ = krm.KRatchet(d / "kr", kr_args["every"], sel, out / name / "relion_work", R0_all, h, out / name / f"kr_sync_{folder}",
+                kr_ = krm.KRatchet(d / "kr", kr_args["every"], sel, out / name / "relion_work", R0_all, h, pair.sync,
                                    P.shape[-1], log=lambda m: print(m, flush=True))
+                kr_.pair = pair                                 # a wait at a check stops when the other half has stopped
                 if "--restart-best" in sys.argv:                # each pass continues from its best state
                     if kr_args["every"] <= 0:
                         raise UserError("--restart-best needs --dynamic-k-every > 0")
                     kr_.restart_best = True
                 if choice.turns:                                # the two halves of the pair take turns on the GPU
-                    kr_.turn = krm.GpuTurn(sync / "gpu.turn", log=lambda m: print(m, flush=True))
+                    kr_.turn = pair.gpu_turn()
                 if kr_args["k0"] == "ab":                       # K0 once from both halves' start poses (A vs B), cached
                     Hk = {hh: (ii if n_half is None else ii[:n_half]) for hh, ii in fca.halves(len(P)).items()}
                     st_ = {}
@@ -337,9 +340,8 @@ def main():
                             Rh_, th_, _ = eman2_start(src, name, hh, ii, R0_all, start)
                         st_[hh] = dict(idx=ii, R=Rh_, tau=np.zeros((len(ii), 3)) if th_ is None else th_)
                     skey = (start or "stored").replace(":", "_") + ("" if n_half is None else f"_n{n_half}")
-                    K0, j0, f0, ex0 = krm.gold_k0(out / name / f"k0ab_{skey}.json", out / name / f"k0ab_work_{skey}",
-                                                   st_["A"], st_["B"], out / name / "relion_work", R0_all, P.shape[-1],
-                                                   log=lambda m: print(m, flush=True))
+                    K0, j0, f0, ex0 = pair.starting_k(out / name / f"k0ab_{skey}.json", out / name / f"k0ab_work_{skey}",
+                                                      st_["A"], st_["B"], out / name / "relion_work", R0_all, P.shape[-1])
                     kr_.set_initial(K0, j0, f0, ex0)
                 else:
                     kr_.initial(R0h, tau0)
@@ -350,6 +352,7 @@ def main():
                             K_rule=f"Dynamic K: RELION on this machine, FSC between the halves, every {kr_args['every']} accepted steps "
                                    "and at every stop of the optimiser; K only rises, a rise cancels the stop")
                 kr_.finish(R, np.load(d / "final_tau.npy"))     # the final poses for the other half's remaining checks
+                pair.close("done")                              # the other half no longer waits for this one's heartbeat
                 np.save(d / "final_R.npy", np.asarray(R))
                 np.save(d / "particle_index.npy", sel)
                 np.save(d / "start_R.npy", R0h)

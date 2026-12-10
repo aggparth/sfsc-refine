@@ -68,6 +68,7 @@ those lines.
 |---|---|---|
 | `sfsc_refine.k_selection.cutoff` | `c1b_cutoff_datadriven.py` | Shell cutoff K chosen from the data: the half-map FSC of the even and odd particles at the current poses |
 | `sfsc_refine.k_selection.kratchet` | `kratchet.py` | Dynamic K: re-estimating the shell cutoff K during an optimisation from RELION's FSC (Fourier shell correlation) of the current |
+| `sfsc_refine.k_selection.pair` | (new, 11 Dec 2026) | The two halves of a Dynamic-K run as one pair, seen from one half: the sync folder, the pair's plan file, the GPU turn, the starting K, and a heartbeat, so a half waiting for the other stops when the other has stopped |
 
 ## `objective`
 

@@ -219,9 +219,10 @@ def stream_settings(a, s, W, choice):
                        **choice.settings())
 
 
-def run_one_half(a, out, h, K0, k0rec, ks, log, choice=None):
+def run_one_half(a, out, h, K0, k0rec, ks, log, choice=None, log_file=None):
     """One half (in this process): load, optional ratchet (Dynamic K between halves), `optimise.passes.passes`; returns (sel,
-        R, tau, info)."""
+        R, tau, info). With Dynamic K the half writes a heartbeat in kr_sync and stops while waiting at a check when the other
+        half has stopped (k_selection.pair.HalfPair; the parent also stops the other half when one fails)."""
     from sfsc_refine.io import relion5 as rio
     from sfsc_refine.optimise import passes as tf
     ps = rio.Rel5Particles(a["in_parts"], project_dir=os.getcwd())
@@ -233,15 +234,17 @@ def run_one_half(a, out, h, K0, k0rec, ks, log, choice=None):
     P, W = load_half(ps, sel, D, s)
     choice = load_choice(out) if choice is None else choice        # the parent's choice for both halves
     settings = stream_settings(a, s, W, choice)
-    kr = None
+    kr = pair = None
     if ks["dynamic"]:
+        from sfsc_refine.k_selection import pair as kp
         ao = os.path.abspath(out)                             # absolute: kratchet runs RELION inside its own work folders
-        sync = os.path.join(ao, "kr_sync")
+        pair = kp.HalfPair(os.path.join(ao, "kr_sync"), HALF_NAME[h], log=log, log_file=log_file).start()
         kr = krm.KRatchet(os.path.join(ao, f"half{h}", "kr"), ks["every"], sel, os.path.join(ao, "relion_work"), None, HALF_NAME[h],
-                          sync, D, log=log)
+                          pair.sync, D, log=log)
+        kr.pair = pair                                        # a wait at a check stops when the other half has stopped
         kr.set_initial(K0, np.asarray(k0rec["j"]), np.asarray(k0rec["f"]), dict(k0rec["extra"]))
         if choice.turns:
-            kr.turn = krm.GpuTurn(os.path.join(sync, "gpu.turn"), log=log)
+            kr.turn = pair.gpu_turn()
     log(f"[{half_label(h)}] {len(sel)} particles loaded in {time.time() - t0:.0f} s; passes (K {K0}"
         + (f", Dynamic K between halves every {ks['every']} accepted steps" if kr is not None else ", fixed")
         + ", code stream, weight volumes; " + choice.text() + ")")
@@ -254,6 +257,7 @@ def run_one_half(a, out, h, K0, k0rec, ks, log, choice=None):
     log(f"[{half_label(h)}] peak memory {info['peak_rss_gb']} GB ({len(sel)} particles, box {D})")
     if kr is not None:
         kr.finish(R, tau)                                       # this half's final poses, for the other half's remaining checks
+        pair.close("done")
         info.update(K_end=int(kr.K), k_ratchet=kr.state())
         if getattr(kr, "turn", None) is not None:
             info["gpu_turns"] = dict(turns=kr.turn.turns, waited_s=round(kr.turn.waited, 1))
@@ -275,7 +279,8 @@ def child(a):
         prog.line(s)
     with prog:
         k0 = json.load(open(os.path.join(out, "k0.json")))
-        sel, R, tau, info = run_one_half(a, out, h, int(k0["K0"]), k0, settings(a), log)
+        sel, R, tau, info = run_one_half(a, out, h, int(k0["K0"]), k0, settings(a), log,
+                                         log_file=os.path.abspath(os.path.join(out, f"run_half{h}.out")))
         d = os.path.join(out, f"half{h}")
         np.savez(os.path.join(d, "result.tmp.npz"), sel=sel, R=np.asarray(R), tau=np.asarray(tau))
         os.replace(os.path.join(d, "result.tmp.npz"), os.path.join(d, "result.npz"))

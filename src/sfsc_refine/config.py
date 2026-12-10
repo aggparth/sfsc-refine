@@ -54,6 +54,7 @@ TEXT = {
     "gpu_memory_gb": None,                               # GiB of each GPU this project may use (unset: the free memory)
     "ram_gb": None,                                      # GiB of host memory it may use (unset: the available memory)
     "cores": None,                                       # CPU cores it may use (unset: as detected)
+    "partner_timeout_min": "15",                         # minutes without a heartbeat before a half stops (k_selection.pair)
     "day_folder": "{yyyy}-{Mon}-{dd}",                   # folder names (naming.py): the day folder of results/ and logs/,
     "run_folder": "Run_{label}_{yyyy}-{mm}-{dd}_{hour}",  # a run folder,
     "arm_folder": "{unit}/{half}/{method}",              # an arm folder inside a run

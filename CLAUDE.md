@@ -57,8 +57,14 @@ machine, and how the student wants you to work. Details are in README.md and doc
   cache). External job: without `--sbatch`/`--gbatch` the planner chooses batches and cache (run_plan.json); either option
   forces the earlier batches. Every arm writes plan.json (what was used, and what the planner would choose now). The score and
   gradients do not depend on the batches or cache (tests/gpu, RTX 3090: every planner setting within 6e-16 relative).
-- Planned, not done (the student agreed 10 Dec; tell each step before starting it): a half stopping within 15 min when its
-  partner has died; RELION through one helper without a shell.
+- Done 11 Dec (phase 3 step 4): the two halves as one pair (`k_selection.pair.HalfPair`: sync folder, plan file, GPU turn,
+  starting K, heartbeat) in the real-data and simulated pipelines and the External job. Each half writes
+  heartbeat_<half>.json in the sync folder every minute; a half waiting at a K check stops (PartnerGone) when the other
+  half's heartbeat says it stopped with an error, or is older than the setting partner_timeout_min (15). Heartbeats from an
+  earlier attempt do not count, so the earlier limits (4 h, 12 h with turns) still apply until the other half starts again.
+  Numbers unchanged.
+- Planned, not done (the student agreed 10 Dec; tell each step before starting it): RELION through one helper without a
+  shell.
 - Chlamydomonas: the RELION 5 pipeline (docs/data.md, "Chlamydomonas") was run on the old machines to bin-2
   pseudo-subtomograms (box 144, 3.82 Å per voxel, five tomograms: tomo24, 34, 35, 37, 50). The full run of ours as an
   External job on them was in progress on the old machine on 10 Dec: pass 1, about 190 accepted steps per half after

@@ -16,7 +16,8 @@ computes (lock file) and writes K for both: A and B reconstructed, B's map regis
 maps, K from `relion.score.k_of_pair`), the move folded into B's poses (`relion.score.compose`), B reconstructed again,
 relion_postprocess of A and B'. A half that has finished leaves its final poses, used from then on. Later checks refine the
 registration from the previous check's rotation instead of searching again. `GpuTurn` lets the two halves take turns on the GPU
-while one waits for the other.
+while one waits for the other. While a half waits for the other at a check, `k_selection.pair.HalfPair.check` (the caller sets
+`pair`) stops it when the other half has stopped or its heartbeat is older than partner_timeout_min (15 min).
 RELION settings as in `relion.score`: relion_reconstruct --3d_rot --ctf; relion_postprocess with one soft sphere (radius 0.40 N,
 edge 0.08 N), --force_mask, corrected (phase-randomised) FSC. Particles: RELION's own particle files and the wedge / CTF volumes
 and optics of the set's relion_work/particles.star. Poses are converted as in `relion.score.export` (R_frame = Q^T R, shifts about
@@ -222,7 +223,8 @@ class KRatchet:
     work: this half's folder; every: accepted steps between checks (0: K0 only, fixed K); idx: the half's particles (global
     positions); relion_work: the folder with RELION's particles.star; Q: per-particle frames (R_frame = Q^T R) or None; half: "A" or
     "B"; sync: the folder both halves share; D: our box (RELION's is D - 1).
-    Set by the caller: turn (a GpuTurn, the halves take turns on the GPU), restart_best."""
+    Set by the caller: turn (a GpuTurn, the halves take turns on the GPU), pair (a HalfPair: stop when the other half has
+    stopped), restart_best."""
 
     def __init__(self, work, every, idx, relion_work, Q, half, sync, D, log=print):
         from sfsc_refine.relion import score as rs
@@ -245,6 +247,7 @@ class KRatchet:
         self.Dacc = np.zeros((len(self.idx), 3))               # set by optimise.passes each pass (whole-voxel shifts so far)
         self.where = (0, 0)                                    # (pass, accepted step) of the last check, for the record
         self.turn = None                                       # a GpuTurn: given up while this half waits at a check
+        self.pair = None                                       # a k_selection.pair.HalfPair: is the other half still running?
         self.gpu_release = self.gpu_rebuild = None             # set by the objective's run while it holds GPU arrays
         self.objective = None                                  # the running objective (set by its run, cleared by passes.run_pass)
         # with restart_best (set by the caller) each check also keeps this half's poses, K and the first 0.143 crossing, for
@@ -339,7 +342,9 @@ class KRatchet:
                 try:
                     fd = os.open(self.sync / f"K_{self.seq:04d}.lock", os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                     os.close(fd)
-                except FileExistsError:
+                except FileExistsError:                # the other half computes this check: wait while it runs
+                    if self.pair is not None:
+                        self.pair.check()
                     time.sleep(2)
                     continue
                 z = np.load(src)
@@ -354,6 +359,8 @@ class KRatchet:
             if not said:                               # once per check (utils.progress shows "waiting")
                 self.log(f"[dynamic K] check {self.seq}: waiting for half {other}")
                 said = True
+            if self.pair is not None:                  # the other half stopped (its heartbeat, k_selection.pair)
+                self.pair.check()
             wait = WAIT_S * (3 if self.turn is not None else 1)   # with GPU turns: the other half's whole turn
             if time.time() - t0 > wait:
                 raise RuntimeError(f"Dynamic K: no poses of half {other} for check {self.seq} after {wait} s")

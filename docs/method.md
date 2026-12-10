@@ -87,7 +87,8 @@ measured, not set:
   sphere); K is RELION's last shell before the first fall below 0.143, converted to our box.
 - **Dynamic K between halves** (`k_selection.kratchet.KRatchet`, rule `gold`): every 5 accepted steps the same FSC is measured at
   both halves' current poses (the two halves wait for each other and take turns on the GPU), and K ← max(K, K_new). K is
-  measured again whenever the optimiser stops; a rise cancels the stop. K never falls.
+  measured again whenever the optimiser stops; a rise cancels the stop. K never falls. A half waiting for the other stops
+  when the other has stopped (`k_selection.pair`: each half writes a heartbeat every minute; the limit is 15 minutes).
 - **Fixed K**: the starting K for the whole run (`--dynamic-k-every=0`; the External job also takes a given K, `--k N`).
 
 The RELION External job uses starting K between halves with Dynamic K between halves by default.
