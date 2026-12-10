@@ -223,7 +223,7 @@ def main():
     src = None if start is None else (out if "start-run" not in args else runs.RESULTS_HOME / args["start-run"])
     assert args.get("k-rule", "gold") == "gold" and args.get("k-stop", "converged") == "converged", \
         "K is measured between halves and stops when converged (--k-rule=gold, --k-stop=converged; the other rules were removed)"
-    kr_args = dict(every=int(args.get("k-update", 5)), rule="gold", saturate=3, stop="converged",
+    kr_args = dict(every=int(args.get("k-update", 5)), rule="gold", stop="converged",   # rule, stop: recorded (the only ones)
                    k0=args.get("k0", "rule"))                   # rule: the ratchet's own between-halves check at the start poses;
     assert kr_args["k0"] in ("rule", "ab"), "--k0=rule|ab"       # ab: kratchet.gold_k0 at both halves' starts, cached
     assert n_half is None or scratch is not None, "--n is for smoke tests only"
@@ -247,8 +247,8 @@ def main():
                 t0 = time.time()
                 R0h, tau0, sinfo = (R0_all[sel], None, {}) if start is None else eman2_start(src, name, h, sel, R0_all, start)
                 from sfsc_refine.k_selection import kratchet as krm   # K0 and every later K by RELION, between the halves
-                kr_ = krm.KRatchet(d / "kr", kr_args["rule"], kr_args["every"], kr_args["saturate"], P[sel], sel, out / name / "relion_work",
-                                   R0_all, h, sync=out / name / f"kr_sync_{folder}", log=lambda m: print(m, flush=True), stop=kr_args["stop"])
+                kr_ = krm.KRatchet(d / "kr", kr_args["every"], sel, out / name / "relion_work", R0_all, h, out / name / f"kr_sync_{folder}",
+                                   P.shape[-1], log=lambda m: print(m, flush=True))
                 if "--restart-best" in sys.argv:                # each pass continues from its best state
                     assert kr_args["every"] > 0, "--restart-best needs --k-update > 0"
                     kr_.restart_best = True
@@ -266,7 +266,7 @@ def main():
                             Rh_, th_, _ = eman2_start(src, name, hh, ii, R0_all, start)
                         st_[hh] = dict(idx=ii, R=Rh_, tau=np.zeros((len(ii), 3)) if th_ is None else th_)
                     skey = (start or "stored").replace(":", "_") + ("" if n_half is None else f"_n{n_half}")
-                    K0, j0, f0, ex0 = krm.gold_k0(out / name / f"k0ab_{skey}.json", out / name / f"k0ab_work_{skey}", lambda i: P[i],
+                    K0, j0, f0, ex0 = krm.gold_k0(out / name / f"k0ab_{skey}.json", out / name / f"k0ab_work_{skey}",
                                                    st_["A"], st_["B"], out / name / "relion_work", R0_all, P.shape[-1],
                                                    log=lambda m: print(m, flush=True))
                     kr_.set_initial(K0, j0, f0, ex0)

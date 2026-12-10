@@ -14,8 +14,7 @@ What it does:
        half 2's map registered onto half 1's, relion_postprocess with a soft sphere), RELION's last shell before the first fall
        below 0.143, as our shell on our odd box;
        Dynamic K between halves: every 5 accepted steps the same FSC at the current poses of both halves, K <- max(K, K_new), and
-       once more whenever the optimiser stops (a rise cancels the stop) (`k_selection.kratchet.KRatchet`, rule gold, stop
-       converged).
+       once more whenever the optimiser stops (a rise cancels the stop) (`k_selection.kratchet.KRatchet`).
      The two halves run as two processes (each waits for the other at every check) that take turns on the GPU.
      Other options: --k_update 0 (K0 kept for the whole run; the halves then run one after the other), --k N (a fixed K).
   3. each half on the GPU with the streamed objective in weight-volume mode (`objective.stream`, WVOL):
@@ -26,8 +25,7 @@ What it does:
 Optional labels: --cap (accepted-step ceiling per pass, 3000) --max_passes (3) --sbatch (40) --gbatch (8) --weps (1e-3) --opt_set (path)
 (GPU memory per half is set by the batches, not by the particle count: each particle in a batch holds its spline coefficients,
 (2D)^3 float64 = 195 MB at D = 145; measured: --sbatch 40 > 11 GB, --sbatch 10 --gbatch 8 ~9.2 GB at D = 145)
---k0 (ab; ab) --k_update (accepted steps between K checks, 5; 0 = K0 fixed) --k_stop (converged | count; converged)
---k_saturate (checks without a rise before K is frozen, stop count only; 3) --gpu_turns (1 | 0; 1) --ram_margin (GB left free, 26)
+--k0 (ab; ab) --k_update (accepted steps between K checks, 5; 0 = K0 fixed) --gpu_turns (1 | 0; 1) --ram_margin (GB left free, 26)
 --k (fixed K instead) --halves (1,2 or one of them, for tests; only without Dynamic K).
 
 Was: tools/ours_external.py.
@@ -51,12 +49,10 @@ HALF_NAME = {1: "A", 2: "B"}                     # kratchet's names of the two h
 
 class StreamRatchet(krm.KRatchet):
     """KRatchet whose `apply` puts the new K into `objective.stream`. `KRatchet.apply` sets the SHELLS of `objective.gpu`, but the
-    External job runs `objective.stream`, which reads its own SHELLS (a rise of K would be recorded but not used). Shell weights
-    (fscw) are not used here."""
+    External job runs `objective.stream`, which reads its own SHELLS (a rise of K would be recorded but not used)."""
 
     def apply(self):
         from sfsc_refine.objective import stream as ss
-        assert not self.fscw, "FSC-weighted shells are not wired for the External job"
         ss.SHELLS = (1, int(self.K) + 1)
 
 
@@ -76,10 +72,11 @@ def args_of(argv):
 
 def settings(a):
     """The K settings from the labels (defaults: starting K between halves, Dynamic K between halves)."""
-    k = dict(k0=a.get("k0", "ab"), every=int(a.get("k_update", 5)), rule="gold", stop=a.get("k_stop", "converged"),
-             saturate=int(a.get("k_saturate", 3)), gpu_turns=a.get("gpu_turns", "1") == "1")
+    k = dict(k0=a.get("k0", "ab"), every=int(a.get("k_update", 5)), rule="gold", stop="converged",   # rule, stop: recorded only
+             gpu_turns=a.get("gpu_turns", "1") == "1")
     assert k["k0"] == "ab", f"--k0 {k['k0']}: only ab (starting K between halves)"
-    assert k["stop"] in ("converged", "count"), f"--k_stop {k['stop']}: converged or count"
+    assert a.get("k_stop", "converged") == "converged" and "k_saturate" not in a, \
+        "--k_stop count and --k_saturate were removed: Dynamic K stops only where the poses have converged"
     k["dynamic"] = "k" not in a and k["every"] > 0
     return k
 
@@ -172,13 +169,13 @@ def run_one_half(a, out, h, K0, k0rec, ks, log):
     if ks["dynamic"]:
         ao = os.path.abspath(out)                             # absolute: kratchet runs RELION inside its own work folders
         sync = os.path.join(ao, "kr_sync")
-        kr = StreamRatchet(os.path.join(ao, f"half{h}", "kr"), ks["rule"], ks["every"], ks["saturate"], P, sel, os.path.join(ao, "relion_work"),
-                           None, HALF_NAME[h], sync=sync, fscw=False, D=D, log=log, stop=ks["stop"], memory_parts=False)
+        kr = StreamRatchet(os.path.join(ao, f"half{h}", "kr"), ks["every"], sel, os.path.join(ao, "relion_work"), None, HALF_NAME[h],
+                           sync, D, log=log)
         kr.set_initial(K0, np.asarray(k0rec["j"]), np.asarray(k0rec["f"]), dict(k0rec["extra"]))
         if ks["gpu_turns"]:
             kr.turn = krm.GpuTurn(os.path.join(sync, "gpu.turn"), log=log)
     log(f"[half {h}] {len(sel)} particles loaded in {time.time() - t0:.0f} s; passes (K {K0}"
-        + (f", Dynamic K between halves every {ks['every']} accepted steps, stop {ks['stop']}" if kr is not None else ", fixed")
+        + (f", Dynamic K between halves every {ks['every']} accepted steps" if kr is not None else ", fixed")
         + ", code stream, weight volumes)")
     tf.HOST_FLOAT32 = True                                      # no float64 copy of the particles on the host
     R, tau, info = tf.passes(P, np.ones((D,) * 3, dtype=np.float32), R_all[sel], tau_all[sel], os.path.join(out, f"half{h}"), K0,
@@ -296,8 +293,8 @@ def main():
         else:                                                   # starting K between halves (kratchet.gold_k0), cached in <o>/k0ab.json
             rw = make_relion_work(ps, out)
             A, B = ({"idx": np.where(halves == h)[0], "R": R_all[halves == h], "tau": tau_all[halves == h]} for h in (1, 2))
-            K, j0, f0, ex0 = krm.gold_k0(os.path.abspath(os.path.join(out, "k0ab.json")), os.path.abspath(os.path.join(out, "k0ab_work")), None, A, B, rw, None, D,
-                                         log=log, memory_parts=False)
+            K, j0, f0, ex0 = krm.gold_k0(os.path.abspath(os.path.join(out, "k0ab.json")), os.path.abspath(os.path.join(out, "k0ab_work")), A, B, rw, None, D,
+                                         log=log)
             kinfo = dict(ex0, K=int(K), source="half 1 against half 2 at the input poses (kratchet.gold_k0)")
         log(f"[K] K0 {K}: {kinfo}")
         rec.update(K=K, K_info=kinfo)

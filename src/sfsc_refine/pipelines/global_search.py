@@ -402,7 +402,7 @@ def gold_k_check(P, halves, relion_work, Q, work, log=print):
     def f(rnd, R, tau):
         A = dict(idx=halves["A"], R=R["A"], tau=tau["A"])
         B = dict(idx=halves["B"], R=R["B"], tau=tau["B"])
-        K, j, fsc_, extra = krm.gold_k0(work / f"k_round{rnd:02d}.json", work / f"k_round{rnd:02d}_work", lambda i: P[i], A, B,
+        K, j, fsc_, extra = krm.gold_k0(work / f"k_round{rnd:02d}.json", work / f"k_round{rnd:02d}_work", A, B,
                                         relion_work, Q, P.shape[-1], log=log)
         return K, dict(rule="gold_k0 between halves", j=[float(x) for x in j], f=[float(x) for x in fsc_])
     return f

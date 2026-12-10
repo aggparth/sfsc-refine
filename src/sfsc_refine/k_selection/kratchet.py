@@ -1,44 +1,34 @@
 #!/usr/bin/env python3
-"""K ratchet: re-estimating the shell cutoff K during an optimisation from RELION's FSC (Fourier shell correlation) of the current
-poses.
+"""Dynamic K: re-estimating the shell cutoff K during an optimisation from RELION's FSC (Fourier shell correlation) between the two
+halves at their current poses.
 
-Every `every` accepted steps of a run (`objective.gpu.run` or `objective.stream.run`, hook `k_update`), the maps are built by
-RELION (run locally) from the current poses and shifts, the FSC is RELION's, and the new cutoff is
+Every `every` accepted steps of a run (`objective.gpu.run` or `objective.stream.run`, hook `k_update`), and once more whenever the
+optimiser stops, the maps of both halves are built by RELION (run locally) from the current poses and shifts, and the new cutoff is
     K_new = the last of our shells (box D) at or below RELION's last shell before its corrected FSC first falls below 0.143
             (RELION box N = D - 1: K = floor(j* D / N)), never below K_MIN = 5;
     K <- max(K, K_new)          (no limit on the rise)
-When K rises, the objective's SHELLS (and, FSC-weighted, SHELL_W) change, the current poses are re-scored and that J becomes the
-acceptance baseline. With stop="count", after `saturate` checks in a row without a rise K is frozen for the rest of the run (all
-passes); this can freeze K while the poses still move (observed: frozen at step 15 with the poses moving 0.7 deg per step). With
-stop="converged" K is never frozen by a count: it is checked every `every` steps and once more whenever the optimiser stops; a
-rise there cancels the stop (in `run`), so K is saturated only when the poses have converged at K and RELION's FSC at those poses
+When K rises, the objective's SHELLS change, the current poses are re-scored and that J becomes the acceptance baseline; a rise at a
+stop cancels the stop (in `run`), so K stays where it is only when the poses have converged at K and RELION's FSC at those poses
 supports no more shells. every = 0 measures K0 only (fixed K).
 
-Two rules for the FSC:
-  evenodd   the even and odd particles of this half (positions 0, 2, ... and 1, 3, ... within the half, as `cutoff.k_of`), each
-            reconstructed by relion_reconstruct; relion_postprocess of the pair. The half alone.
-  gold      half A against half B at the same check number: each half posts its poses (sync folder), the first to have both
-            computes (lock file) and writes K for both: A and B reconstructed, B's map registered onto A's
-            (`fsc.averages.register` on RELION's maps, K from `relion.score.k_of_pair`), the move folded into B's poses
-            (`relion.score.compose`), B reconstructed again, relion_postprocess of A and B'. A half that has finished leaves its
-            final poses, used from then on. Later checks refine the registration from the previous check's rotation instead of
-            searching again. `GpuTurn` lets the two halves take turns on the GPU while one waits for the other.
+Between halves: half A against half B at the same check number. Each half posts its poses (sync folder), the first to have both
+computes (lock file) and writes K for both: A and B reconstructed, B's map registered onto A's (`fsc.averages.register` on RELION's
+maps, K from `relion.score.k_of_pair`), the move folded into B's poses (`relion.score.compose`), B reconstructed again,
+relion_postprocess of A and B'. A half that has finished leaves its final poses, used from then on. Later checks refine the
+registration from the previous check's rotation instead of searching again. `GpuTurn` lets the two halves take turns on the GPU
+while one waits for the other.
 RELION settings as in `relion.score`: relion_reconstruct --3d_rot --ctf; relion_postprocess with one soft sphere (radius 0.40 N,
 edge 0.08 N), --force_mask, corrected (phase-randomised) FSC. Particles: RELION's own particle files and the wedge / CTF volumes
-and optics of the set's relion_work/particles.star (an in-memory stack, cropped to RELION's even box, only for a phase-nulled
-noise control, `memory_parts`, which needs an identity frame). Poses are converted as in `relion.score.export` (R_frame = Q^T R,
-shifts about the half's mean).
+and optics of the set's relion_work/particles.star. Poses are converted as in `relion.score.export` (R_frame = Q^T R, shifts about
+the half's mean).
 With `restart_best` each check also records the half's poses, K and first 0.143 crossing, so that
 `optimise.passes.restart_pick` can continue a pass from its best state.
 
 Contents
   GpuTurn                           exclusive GPU turns of the two halves (flock on a file in the sync folder)
-  read_fsc, k_from_fsc, weights_from_fsc, first_crossing, halfmap_from_evenodd   RELION's postprocess FSC -> K, shell weights,
-                                                                                   crossing position, half-map conversion
-  gold_k0                           K0 from the A-vs-B FSC at both halves' start poses, computed once and cached
-  KRatchet                          the ratchet of one half (state / restore go into the optimiser's checkpoints)
-
-Was: kratchet.py.
+  read_fsc, k_from_fsc, first_crossing   RELION's postprocess FSC -> K, crossing position
+  gold_k0                           starting K: the FSC between halves at both halves' start poses, computed once and cached
+  KRatchet                          Dynamic K of one half (state / restore go into the optimiser's checkpoints)
 """
 import json
 import os
@@ -125,22 +115,10 @@ def k_from_fsc(j, f, D, N):
     return max(K_MIN, int(np.floor(js * D / N + 1e-9))), js
 
 
-def weights_from_fsc(j, f, D, N, K):
-    """FSC-weighted shells 1..K from RELION's corrected curve: F_k interpolated at k / (D px) = (k N / D) / (N px),
-    w_k = sqrt(2F/(1+F)) for F >= 0.143 and the shell inside the first crossing, else 0."""
-    order = np.argsort(j)
-    jf, ff = j[order].astype(float), f[order]
-    w = np.zeros(D // 2 + 2)
-    for k in range(1, K + 1):
-        F = float(np.interp(k * N / D, jf, ff))
-        w[k] = np.sqrt(2 * F / (1 + F)) if F >= 0.143 else 0.0
-    return w
-
-
-def gold_k0(cache, work, P_by_index, A, B, relion_work, Q, D, log=print, memory_parts=False):
-    """K0 from RELION's A-vs-B FSC at both halves' START poses, computed once and cached (json at `cache`), so both halves, run
-    one at a time, use the same K0 and curve. A, B: dict(idx, R, tau) of each half's start (global particle positions);
-    P_by_index: index -> particle volume (D^3). As the gold check: A and B reconstructed, B's map registered onto A's
+def gold_k0(cache, work, A, B, relion_work, Q, D, log=print):
+    """Starting K from RELION's A-vs-B FSC at both halves' START poses, computed once and cached (json at `cache`), so both
+    halves use the same K0 and curve. A, B: dict(idx, R, tau) of each half's start (global particle positions). As a check
+    between halves: A and B reconstructed, B's map registered onto A's
     (fsc.averages.register, full search), the move folded into B's poses, B again,
     relion_postprocess (soft sphere, --force_mask), corrected curve. Returns (K0, j, f, extra)."""
     cache = Path(cache)
@@ -162,29 +140,19 @@ def gold_k0(cache, work, P_by_index, A, B, relion_work, Q, D, log=print, memory_
             if owner and not os.path.exists(f"/proc/{owner}"):
                 log(f"[kr] gold_k0: the lock's owner {owner} is gone; taking over")
                 lock.unlink(missing_ok=True)
-                return gold_k0(cache, work, P_by_index, A, B, relion_work, Q, D, log, memory_parts)
+                return gold_k0(cache, work, A, B, relion_work, Q, D, log)
             if time.time() - t0 > WAIT_S:
                 raise RuntimeError(f"gold_k0: {cache} not written after {WAIT_S} s (lock {lock}, owner {owner})")
             time.sleep(5)
-        return gold_k0(cache, work, P_by_index, A, B, relion_work, Q, D, log, memory_parts)
-    import mrcfile
+        return gold_k0(cache, work, A, B, relion_work, Q, D, log)
     from sfsc_refine.fsc import averages as rsc
     from sfsc_refine.relion import score as rs
     work = Path(work)
-    (work / "parts").mkdir(parents=True, exist_ok=True)
+    work.mkdir(parents=True, exist_ok=True)
     optics, rows, px, N = rs.read_particles_star(Path(relion_work) / "particles.star")
     assert N == D - 1, (N, D)
     # RELION's own particle files and wedges (relion_work, as relion.score), so the conversion R_frame = Q^T R matches the
-    # files (the pre-aligned set's files are stored rotated into the stored-pose frame); in-memory particles only for a phase-nulled
-    # control (memory_parts, Q must be the identity there)
-    assert not memory_parts or Q is None or np.allclose(np.asarray(Q), np.eye(3)), "in-memory particles need an identity frame"
-    for i in (list(A["idx"]) + list(B["idx"])) if memory_parts else []:
-        f = work / "parts" / f"p{int(i):03d}.mrc"
-        if not f.exists():
-            with mrcfile.new(str(f) + ".tmp", overwrite=True) as m:
-                m.set_data(np.ascontiguousarray(np.asarray(P_by_index(int(i)), dtype=np.float32)[:N, :N, :N]))
-                m.voxel_size = px
-            os.replace(str(f) + ".tmp", f)
+    # files (the pre-aligned set's files are stored rotated into the stored-pose frame)
 
     def star(name, R, t, idx, center=True):
         R, t = np.asarray(R, dtype=np.float64), np.asarray(t, dtype=np.float64)
@@ -193,8 +161,8 @@ def gold_k0(cache, work, P_by_index, A, B, relion_work, Q, D, log=print, memory_
         ii = np.asarray(idx)
         Rf = R if Q is None else np.einsum("nji,njk->nik", Q[ii], R)
         rel = rs.to_relion(Rf, t, px)
-        img = (lambda i: str(work / "parts" / f"p{int(i):03d}.mrc")) if memory_parts else (lambda i: str(Path(relion_work) / rows[int(i)][0]))
-        body = [(img(i), str(Path(relion_work) / rows[int(i)][1]), *(f"{x:.6f}" for x in r), "1") for i, r in zip(ii, rel)]
+        body = [(str(Path(relion_work) / rows[int(i)][0]), str(Path(relion_work) / rows[int(i)][1]), *(f"{x:.6f}" for x in r), "1")
+                for i, r in zip(ii, rel)]
         rs.write_star(work / f"{name}.star", optics, body, COLS)
 
     def recon(name):
@@ -242,91 +210,67 @@ def first_crossing(j, f, t=0.143):
     return float(j[-1])
 
 
-def halfmap_from_evenodd(f):
-    """The even/odd maps hold half the particles of a half map: FSC of the half maps ~ 2F/(1+F) (Rosenthal & Henderson 2003)."""
-    f = np.asarray(f, dtype=np.float64)
-    return np.where(f > -1, 2 * f / (1 + np.maximum(f, -0.999)), f)
-
-
 class KRatchet:
-    """The ratchet of one half. state() / restore() go into the optimiser's checkpoints."""
+    """Dynamic K of one half, between halves. state() / restore() go into the optimiser's checkpoints.
+    work: this half's folder; every: accepted steps between checks (0: K0 only, fixed K); idx: the half's particles (global
+    positions); relion_work: the folder with RELION's particles.star; Q: per-particle frames (R_frame = Q^T R) or None; half: "A" or
+    "B"; sync: the folder both halves share; D: our box (RELION's is D - 1).
+    Set by the caller: turn (a GpuTurn, the halves take turns on the GPU), restart_best."""
 
-    def __init__(self, work, rule, every, saturate, P_half, idx, relion_work, Q, half, sync=None, fscw=False, D=None, log=print, stop="count",
-                 memory_parts=False):
+    def __init__(self, work, every, idx, relion_work, Q, half, sync, D, log=print):
         from sfsc_refine.relion import score as rs
-        assert rule in ("evenodd", "gold") and every >= 0 and saturate >= 1     # every 0: K0 only, never re-measured (fixed K)
-        assert rule == "evenodd" or sync is not None
-        self.work, self.rule, self.every, self.saturate = Path(work), rule, int(every), int(saturate)
-        self.idx, self.Q, self.half, self.fscw, self.log = np.asarray(idx), Q, half, bool(fscw), log
-        # stop: "count" = frozen after `saturate` checks without a rise; "converged" = never frozen by a count: checked every N
-        # steps, and once more whenever the optimiser stops; a rise there cancels the stop (objective.gpu.run), so K is
-        # saturated only when the poses have converged at K and RELION's FSC at those poses supports no more shells
-        assert stop in ("count", "converged"), stop
-        self.stop = stop
-        self._final = False
-        self.sync = None if sync is None else Path(sync)
-        self.optics, rows, self.px, self.N = rs.read_particles_star(Path(relion_work) / "particles.star")
-        self.D = int(P_half.shape[-1]) if D is None else int(D)
+        assert every >= 0 and half in ("A", "B"), (every, half)
+        self.work, self.every, self.idx, self.Q, self.half, self.log = Path(work), int(every), np.asarray(idx), Q, half, log
+        self.sync = Path(sync)
+        self.optics, self.rows, self.px, self.N = rs.read_particles_star(Path(relion_work) / "particles.star")
+        self.W = Path(relion_work)                             # every particle's file and CTF / wedge volume (both halves)
+        self.D = int(D)
         assert self.N == self.D - 1, (self.N, self.D)
         self.work.mkdir(parents=True, exist_ok=True)
-        (self.work / "parts").mkdir(exist_ok=True)
-        import mrcfile
-        # RELION's own particle files (relion_work) unless memory_parts (a phase-nulled control; identity frame only)
-        self.memory_parts = bool(memory_parts)
-        assert not self.memory_parts or Q is None or np.allclose(np.asarray(Q), np.eye(3)), "in-memory particles need an identity frame"
-        for i, p in (zip(self.idx, P_half) if self.memory_parts else []):   # the optimiser's particles, RELION's even box
-            f = self.work / "parts" / f"p{int(i):03d}.mrc"
-            if not f.exists():
-                with mrcfile.new(str(f) + ".tmp", overwrite=True) as m:
-                    m.set_data(np.ascontiguousarray(np.asarray(p, dtype=np.float32)[:self.N, :self.N, :self.N]))
-                    m.voxel_size = self.px
-                os.replace(str(f) + ".tmp", f)
-        self.W, self.rows = Path(relion_work), rows             # every particle's CTF / wedge volume (both halves, for gold)
-        if self.sync is not None:
-            self.sync.mkdir(parents=True, exist_ok=True)
-            (self.sync / "parts").mkdir(exist_ok=True)
-            for i in (self.idx if self.memory_parts else []):  # the gold computation needs both halves' particles in one place
-                g = self.sync / "parts" / f"p{int(i):03d}.mrc"
-                if not g.exists():
-                    import shutil
-                    shutil.copyfile(self.work / "parts" / f"p{int(i):03d}.mrc", str(g) + ".tmp")
-                    os.replace(str(g) + ".tmp", g)
+        self.sync.mkdir(parents=True, exist_ok=True)
         self.sphere = self.work / "sphere.mrc"
         if not self.sphere.exists():
             _run(f"relion_mask_create --denovo --box_size {self.N} --outer_radius {0.40 * self.N:.2f} --width_soft_edge {0.08 * self.N:.2f} "
                  f"--angpix {self.px} --o sphere.mrc > mask.log 2>&1", self.work, self.work / "relion.log")
-        self.K, self.w, self.seq, self.same, self.saturated, self.history = None, None, 0, 0, False, []
-        self.H_reg = None                                      # gold: the last B-onto-A rotation
+        self.K, self.seq, self.history = None, 0, []
+        self.H_reg = None                                      # the last B-onto-A rotation
         self.Dacc = np.zeros((len(self.idx), 3))               # set by optimise.passes each pass (whole-voxel shifts so far)
         self.where = (0, 0)                                    # (pass, accepted step) of the last check, for the record
+        self.turn = None                                       # a GpuTurn: given up while this half waits at a check
+        self.gpu_release = self.gpu_rebuild = None             # set by the objective's run while it holds GPU arrays
         # with restart_best (set by the caller) each check also keeps this half's poses, K and the first 0.143 crossing, for
         # optimise.passes.restart_pick at the pass end; off: nothing below is used
         self.restart_best, self.snaps, self.xs, self.restarts = False, {}, {}, []
 
+    @property
+    def fingerprint(self):
+        """The ratchet's part of the checkpoint fingerprints (objective.gpu.run, objective.stream.run, optimise.passes.passes).
+        The text keeps the form of the earlier versions (rule gold, every, 3 checks before a freeze, stop converged), so that
+        their checkpoints of the same method still resume."""
+        return f"|kr-gold-{self.every}-3-converged"
+
     # ------------------------------------------------------------------ state
     def state(self):
-        return dict(K=self.K, w=None if self.w is None else [float(x) for x in self.w], seq=self.seq, same=self.same,
-                    saturated=self.saturated, history=self.history, H_reg=self.H_reg)
+        return dict(K=self.K, seq=self.seq, history=self.history, H_reg=self.H_reg)
 
     def restore(self, st):
-        self.K, self.seq, self.same, self.saturated, self.history = int(st["K"]), int(st["seq"]), int(st["same"]), bool(st["saturated"]), list(st["history"])
-        self.w = None if st.get("w") is None else np.asarray(st["w"], dtype=np.float64)
+        assert st.get("w") is None and not st.get("saturated"), \
+            "a checkpoint of a run with FSC-weighted shells or the count stop (both removed): start that run again"
+        self.K, self.seq, self.history = int(st["K"]), int(st["seq"]), list(st["history"])
         self.H_reg = st.get("H_reg")
         self.apply()
 
     def apply(self):
-        """Set the objective's shells (and weights) to the current K."""
+        """Set the objective's shells to the current K."""
         from sfsc_refine.objective import gpu as sg
         sg.SHELLS = (1, int(self.K) + 1)
-        if self.fscw:
-            sg.SHELL_W = np.asarray(self.w, dtype=np.float64)
 
     def due(self, k):
-        return self.every > 0 and (not self.saturated) and k > 0 and k % self.every == 0
+        return self.every > 0 and k > 0 and k % self.every == 0
 
     # ------------------------------------------------------------------ RELION
-    def _star(self, f, R, tau, idx, root, center=True):
-        """A RELION particle file: poses (R, tau) of the particles idx (global positions), files from root/parts; tau about its mean
+    def _star(self, f, R, tau, idx, center=True):
+        """A RELION particle file: poses (R, tau) of the particles idx (global positions), RELION's own files; tau about its mean
         unless center=False (poses already registered, relion.score.export)."""
         from sfsc_refine.relion import score as rs
         R = np.asarray(R, dtype=np.float64)
@@ -336,8 +280,8 @@ class KRatchet:
         ii = np.asarray(idx)
         Rf = R if self.Q is None else np.einsum("nji,njk->nik", self.Q[ii], R)
         rel = rs.to_relion(Rf, t, self.px)
-        img = (lambda i: str(Path(root) / "parts" / f"p{int(i):03d}.mrc")) if self.memory_parts else (lambda i: str(self.W / self.rows[int(i)][0]))
-        body = [(img(i), str(self.W / self.rows[int(i)][1]), *(f"{x:.6f}" for x in r), "1") for i, r in zip(ii, rel)]
+        body = [(str(self.W / self.rows[int(i)][0]), str(self.W / self.rows[int(i)][1]), *(f"{x:.6f}" for x in r), "1")
+                for i, r in zip(ii, rel)]
         rs.write_star(f, self.optics, body, COLS)
 
     def _recon(self, d, name):
@@ -360,17 +304,6 @@ class KRatchet:
     def _clean(self, d):
         for f in d.glob("*.mrc"):
             f.unlink()
-
-    def k_evenodd(self, R, tau, d):
-        n = len(self.idx)
-        R = np.asarray(R, dtype=np.float64)
-        t = np.asarray(tau, dtype=np.float64) - np.asarray(tau, dtype=np.float64).mean(0)      # the half's gauge, then the subsets
-        for nm, sel in (("even", np.arange(0, n, 2)), ("odd", np.arange(1, n, 2))):
-            self._star(d / f"{nm}.star", R[sel], t[sel], self.idx[sel], self.work, center=False)
-        self._recon_pair(d, "even", "odd")              # at once
-        j, f = self._post(d, "even", "odd")
-        self._clean(d)
-        return j, f, {}
 
     def k_gold(self, R, tau, d):
         """Post this half's poses; wait for the other half's (same seq, or its final poses); compute once (lock) or read."""
@@ -404,16 +337,17 @@ class KRatchet:
                 json.dump(dict(j=[int(x) for x in j], f=[float(x) for x in f], extra=extra, computed_by=me), open(str(res) + ".tmp", "w"))
                 os.replace(str(res) + ".tmp", res)
                 return j, f, dict(extra, computed_by=me)
-            if time.time() - t0 > WAIT_S * (3 if getattr(self, "turn", None) is not None else 1):   # the other half's whole turn
-                raise RuntimeError(f"gold K ratchet: no poses of half {other} for check {self.seq} after {WAIT_S} s")
+            wait = WAIT_S * (3 if self.turn is not None else 1)   # with GPU turns: the other half's whole turn
+            if time.time() - t0 > wait:
+                raise RuntimeError(f"Dynamic K: no poses of half {other} for check {self.seq} after {wait} s")
             time.sleep(5)
 
     def _gold_compute(self, A, B, d):
         from sfsc_refine.fsc import averages as rsc
         from sfsc_refine.relion import score as rs
-        # each half's star (particles from the shared parts folder)
+        # each half's star (RELION's own particle files)
         for nm, H in (("A", A), ("B", B)):
-            self._star(d / f"{nm}.star", H["R"], H["tau"], H["idx"], self.sync)
+            self._star(d / f"{nm}.star", H["R"], H["tau"], H["idx"])
         self._recon_pair(d, "A", "B")                    # at once
         MA, MB = rs.to_odd(rs.read_map(d / "A.mrc")), rs.to_odd(rs.read_map(d / "B.mrc"))
         Kr = rs.k_of_pair(MA, MB)
@@ -429,7 +363,7 @@ class KRatchet:
         self.H_reg = reg["H"]
         R2, t2 = rs.compose(np.asarray(B["R"], dtype=np.float64), np.asarray(B["tau"], dtype=np.float64) - np.asarray(B["tau"]).mean(0),
                             reg["H"], reg["s"])
-        self._star(d / "Bm.star", R2, t2, B["idx"], self.sync, center=False)      # registered: not centred again
+        self._star(d / "Bm.star", R2, t2, B["idx"], center=False)      # registered: not centred again
         self._recon(d, "Bm")
         j, f = self._post(d, "A", "Bm")
         self._clean(d)
@@ -440,44 +374,40 @@ class KRatchet:
         d = self.work / f"check{self.seq:04d}"
         d.mkdir(parents=True, exist_ok=True)
         t0 = time.time()
-        turn = getattr(self, "turn", None)
-        give = self.rule == "gold" and turn is not None and turn.held      # the other half's turn while this one waits
+        give = self.turn is not None and self.turn.held        # the other half's turn while this one waits
         if give:
-            if getattr(self, "gpu_release", None) is not None:
+            if self.gpu_release is not None:
                 self.gpu_release()
-            turn.release()
+            self.turn.release()
         try:
-            j, f, extra = (self.k_evenodd if self.rule == "evenodd" else self.k_gold)(R, tau_total, d)
+            j, f, extra = self.k_gold(R, tau_total, d)
         finally:
             if give:
-                turn.acquire()
-                if getattr(self, "gpu_rebuild", None) is not None:
+                self.turn.acquire()
+                if self.gpu_rebuild is not None:
                     self.gpu_rebuild()
         K_new, js = k_from_fsc(j, f, self.D, self.N)
         json.dump(dict(j=[int(x) for x in j], f=[float(x) for x in f]), open(d / "fsc.json", "w"))
         return K_new, js, j, f, extra, time.time() - t0
 
     def set_initial(self, K0, j, f, extra):
-        """K0 (and the weights) from outside, e.g. gold_k0 (A vs B at the start); the updates then follow this ratchet's own rule."""
+        """K0 from outside, e.g. gold_k0 (between halves at the start); the checks then follow."""
         self.K = int(K0)
-        if self.fscw:
-            self.w = weights_from_fsc(j, f, self.D, self.N, self.K)
         self.history.append(dict(seq=0, pass_=0, k=0, K_new=int(K0), K=self.K, **extra))
-        self.log(f"[kr] K0 = {self.K} ({extra.get('rule')}); updates: {self.rule if self.every else 'none (fixed K)'}")
+        self.log(f"[kr] K0 = {self.K} ({extra.get('rule')}); updates: "
+                 + (f"between halves every {self.every} accepted steps" if self.every else "none (fixed K)"))
         if self.restart_best:                          # the crossing of the start (the first pass's start candidate)
             self.xs[0] = first_crossing(j, f)
         self.seq = 1
         return self.K
 
     def initial(self, R0, tau0):
-        """K0 at the start poses (check 0), by the same rule; sets the objective's shells."""
+        """K0 at the start poses (check 0), measured between halves; sets the objective's shells."""
         tau0 = np.zeros((len(self.idx), 3)) if tau0 is None else tau0
         K_new, js, j, f, extra, sec = self.measure(R0, tau0)
         self.K = K_new
-        if self.fscw:
-            self.w = weights_from_fsc(j, f, self.D, self.N, self.K)
         self.history.append(dict(seq=0, pass_=0, k=0, K_new=K_new, K=self.K, relion_shell=js, seconds=round(sec, 1), **extra))
-        self.log(f"[kr] K0 = {self.K} (rule {self.rule}, RELION's FSC; last RELION shell {js} of box {self.N}) [{sec:.0f}s]")
+        self.log(f"[kr] K0 = {self.K} (between halves, RELION's FSC; last RELION shell {js} of box {self.N}) [{sec:.0f}s]")
         if self.restart_best:
             self.xs[0] = first_crossing(j, f)
         self.seq = 1
@@ -485,47 +415,29 @@ class KRatchet:
 
     def check(self, R, tau, final=False):
         """At a due step (or, final=True, where the optimiser stopped): K_new from RELION at (R, tau + R^T Dacc); returns True when K
-        (or the weights) changed."""
-        self._final = bool(final)
+        rose."""
         tau_total = np.asarray(tau, dtype=np.float64) + np.einsum("nji,nj->ni", np.asarray(R, dtype=np.float64), self.Dacc)
         K_new, js, j, f, extra, sec = self.measure(R, tau_total)
         old = self.K
         rose = K_new > self.K
         if rose:
             self.K = K_new
-            self.same = 0
-        else:
-            self.same += 1
-            if self.stop == "count":
-                self.saturated = self.same >= self.saturate
-        changed = rose
-        self.last_rose = bool(rose)                    # the stop decision uses the rise of K only (weights move at every check)
-        if self.fscw:                                  # shells past the new crossing keep their last weight
-            # even/odd curves are converted to the half-map FSC, 2F/(1+F), before the weights
-            wn = weights_from_fsc(j, halfmap_from_evenodd(f) if self.rule == "evenodd" else f, self.D, self.N, self.K)
-            keep = (wn == 0) & (np.arange(len(wn)) <= self.K) & (np.arange(len(wn)) >= 1)
-            wn[keep] = np.asarray(self.w)[keep] if self.w is not None else 0.0
-            changed = changed or not np.allclose(wn, self.w)
-            self.w = wn
         self.history.append(dict(seq=self.seq, pass_=self.where[0], k=self.where[1], K_new=K_new, K=self.K, relion_shell=js,
-                                 seconds=round(sec, 1), saturated=self.saturated, final=bool(final), **extra))
+                                 seconds=round(sec, 1), final=bool(final), **extra))
         self.log(f"[kr] {'FINAL check at the converged poses' if final else 'check'} {self.seq} (pass {self.where[0]}, step {self.where[1]}): "
-                 f"K_new {K_new}, K {old} -> {self.K}" + (" (saturated)" if self.saturated else "")
+                 f"K_new {K_new}, K {old} -> {self.K}"
                  + ((" -> optimiser continues" if rose else " -> converged at this K") if final else "") + f" [{sec:.0f}s]")
         if self.restart_best:                          # this half's state at this check (tau in the pass's frame), K after it
             self.snaps[self.seq] = dict(R=np.array(R, dtype=np.float64, copy=True), tau=np.array(tau, dtype=np.float64, copy=True),
-                                        K=int(self.K), w=None if self.w is None else np.array(self.w, dtype=np.float64, copy=True),
-                                        pass_=int(self.where[0]))
+                                        K=int(self.K), pass_=int(self.where[0]))
             self.xs[self.seq] = first_crossing(j, f)
         self.seq += 1
-        if changed:
+        if rose:
             self.apply()
-        return changed
+        return rose
 
     def finish(self, R, tau_total):
-        """Gold: leave this half's final poses for the other half's remaining checks."""
-        if self.sync is None:
-            return
+        """Leave this half's final poses for the other half's remaining checks."""
         me = self.half
         np.savez(self.sync / f"{me}_final.tmp.npz", R=np.asarray(R), tau=np.asarray(tau_total), idx=self.idx)
         os.replace(self.sync / f"{me}_final.tmp.npz", self.sync / f"{me}_final.npz")

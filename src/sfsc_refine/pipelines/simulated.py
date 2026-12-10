@@ -143,7 +143,7 @@ def main():
     assert "relion-work" in args, "--relion-work=RUN is needed (its c<k>/relion_average holds RELION's inputs for Dynamic K)"
     assert args.get("k0", "ab") == "ab" and args.get("k-rule", "gold") == "gold" and args.get("k-stop", "converged") == "converged", \
         "K: starting K and Dynamic K between halves, stopped when converged (the other K options were removed)"
-    kr_args = dict(every=int(args.get("k-update", 5)), rule="gold", saturate=3, stop="converged")
+    kr_args = dict(every=int(args.get("k-update", 5)), rule="gold", stop="converged")   # rule, stop: recorded (the only ones)
     assert kr_args["every"] > 0, "--k-update must be > 0 (Dynamic K)"
     assert "--gpu-turns" in sys.argv[1:] or STREAM, \
         "the halves of a simulated set take turns on the GPU: give --gpu-turns, or --code=stream"
@@ -180,8 +180,8 @@ def main():
                     t0 = time.time()
                     from sfsc_refine.k_selection import kratchet as krm   # K0 once from both halves' start poses (A vs B by
                     rw = runs.RESULTS_HOME / args["relion-work"] / f"c{c}" / "relion_average"   # RELION), cached per protein
-                    kr_ = krm.KRatchet(d / "kr", kr_args["rule"], kr_args["every"], kr_args["saturate"], P[sel], sel, rw, None, h,
-                                       sync=out / f"c{c}" / f"kr_sync_{method}", log=lambda m: print(m, flush=True), stop=kr_args["stop"])
+                    kr_ = krm.KRatchet(d / "kr", kr_args["every"], sel, rw, None, h, out / f"c{c}" / f"kr_sync_{method}", P.shape[-1],
+                                       log=lambda m: print(m, flush=True))
                     kr_.turn = krm.GpuTurn(out / f"c{c}" / f"kr_sync_{method}" / "gpu.turn", log=lambda m: print(m, flush=True))
                     kr_.restart_best = restart_best
                     H2 = fca.halves(len(P))
@@ -191,7 +191,7 @@ def main():
                         Rh_, th_, _ = (R0, tau0, None) if hh == h else start_poses(dataset, start, source, c, hh, H2[hh])
                         st_[hh] = dict(idx=ii, R=Rh_[:len(ii)], tau=th_[:len(ii)])
                     skey = f"{start}" + ("" if n_half is None else f"_n{n_half}")
-                    K0, j0, f0, ex0 = krm.gold_k0(out / f"c{c}" / f"k0ab_{skey}.json", out / f"c{c}" / f"k0ab_work_{skey}", lambda i: P[i],
+                    K0, j0, f0, ex0 = krm.gold_k0(out / f"c{c}" / f"k0ab_{skey}.json", out / f"c{c}" / f"k0ab_work_{skey}",
                                                    st_["A"], st_["B"], rw, None, P.shape[-1], log=lambda m: print(m, flush=True))
                     kr_.set_initial(K0, j0, f0, ex0)
                     R, info = run_half(P[sel], mask, R0, tau0, d, cap, fast_variant, kr_)

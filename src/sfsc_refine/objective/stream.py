@@ -83,8 +83,9 @@ Update (`run`)
   shift_ctl  None, or dict with any of shells (the shift gradient over shells 1..shells only, or "half": shells 1..K // 2 of the
              current K; rotations and J keep shells 1..K), freeze_after (no shift step after that many accepted steps) and rmax
              (every trial |tau_i - tau_start,i| is projected onto a ball of rmax voxels).
-  k_update   None or a `k_selection.kratchet.KRatchet`: at every due accepted step it measures K at the current poses with
-             RELION and may raise SHELLS (and SHELL_W); the poses are then re-scored and that J becomes the acceptance baseline.
+  k_update   None or a `k_selection.kratchet.KRatchet` (Dynamic K): at every due accepted step and at every stop it measures K
+             at the current poses with RELION and may raise SHELLS; the poses are then re-scored and that J becomes the acceptance
+             baseline (a rise at a stop cancels the stop).
   ckpt       a checkpoint file (`optimise.checkpoint`); every ckpt_every accepted steps the poses, shifts, both Adams' moments,
              step sizes, counters and J histories are saved, and a run started with an existing checkpoint of the same
              fingerprint (particles, shells, switches) continues from it, recomputing the gradient at the saved poses.
@@ -1001,9 +1002,9 @@ def run(P, mask, R_start, outdir, maxIter=100, maxRejectStreak=20, mask_kind=MAS
     s_r_deg None leaves only the shift term.
     shift_ctl: None or dict with any of shells (the shift gradient over shells 1..shells only, or "half"), freeze_after (no shift
     step after that many accepted steps), rmax (every trial |tau_i - tau_start,i| clamped to rmax voxels).
-    k_update: None or a k_selection.kratchet.KRatchet; at every due accepted step (every N, until it saturates) it measures K at
-    the current poses with RELION and may raise SHELLS (and SHELL_W); the current poses are then re-scored and that J becomes
-    the acceptance baseline; its state goes into the checkpoint.
+    k_update: None or a k_selection.kratchet.KRatchet (Dynamic K); at every due accepted step (every N) and at every stop it
+    measures K at the current poses with RELION and may raise SHELLS; the current poses are then re-scored and that J becomes the
+    acceptance baseline (a rise at a stop cancels the stop); its state goes into the checkpoint.
     sym, sym_noise, soft: not supported (Objective asserts sym None, sym_noise "copies" and soft None)."""
     import cupy as cp
     from sfsc_refine.optimise.so3 import so3_exp_map
@@ -1044,7 +1045,7 @@ def run(P, mask, R_start, outdir, maxIter=100, maxRejectStreak=20, mask_kind=MAS
     if obj.sym is not None:
         fp += f"|sym{obj.sym.name}" + ("" if obj.sym_noise == "copies" else f"|noise-{obj.sym_noise}")
     if k_update is not None:                           # the K ratchet
-        fp += f"|kr-{k_update.rule}-{k_update.every}-{k_update.saturate}" + ("" if getattr(k_update, "stop", "count") == "count" else "-converged")
+        fp += k_update.fingerprint
     if soft is not None:                               # soft poses (not supported)
         fp += f"|soft{sorted(soft.items())}"
     if shift_ctl:                                      # shift controls
@@ -1121,14 +1122,12 @@ def run(P, mask, R_start, outdir, maxIter=100, maxRejectStreak=20, mask_kind=MAS
                 gt_ = gt_ - pgt
         return g_, gt_
     def k_rise_at_stop():
-        """Converged-K rule: at a stop point, K measured at the converged poses; True = K rose (the stop is cancelled).
-        Never with a fixed K (k_update.every == 0), and only a rise of K counts: with FSC-weighted shells the weights move a
-        little at every check, and counting that as a change would cancel every stop."""
-        if k_update is None or getattr(k_update, "stop", "count") != "converged" or getattr(k_update, "every", 1) == 0:
+        """Dynamic K at a stop point: K measured at the converged poses; True = K rose (the stop is cancelled). Never with a fixed
+        K (k_update.every == 0)."""
+        if k_update is None or k_update.every == 0:
             return False
         k_update.where = (k_update.where[0], k)
-        k_update.check(R, tau, final=True)
-        return bool(getattr(k_update, "last_rose", False))
+        return k_update.check(R, tau, final=True)
 
     def rescored():
         """After a rise at a stop point: J at the current poses on the new shells (the new baseline) and the gradient there."""

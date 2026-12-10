@@ -138,7 +138,7 @@ def restart_pick(kr, ps, R, tau, start, outdir, log=print):
         return R, tau, rec
     src = start if best[2] == "start" else kr.snaps[best[2]]
     R, tau = np.array(src["R"], copy=True), np.array(src["tau"], copy=True)
-    kr.K, kr.w = int(src["K"]), (None if src["w"] is None else np.array(src["w"], copy=True))
+    kr.K = int(src["K"])
     kr.apply()
     rec.update(kept=best[2], x_kept=best[0], x_last_median=last_med, K_kept=int(kr.K))
     kr.restarts.append(rec)
@@ -200,8 +200,7 @@ def passes(P, mask, R0, tau0, outdir, K, cap=3000, max_passes=3, log=print, rece
            + ("" if soft is None else f"|soft{sorted(soft.items(), key=str)}")
            + ("" if code == "fast" else f"|code-{code}")
            + ("" if shell_w is None else "|shellw" + ",".join(f"{x:.6g}" for x in np.asarray(shell_w)[:K + 1]))
-           + ("" if k_update is None else f"|kr-{k_update.rule}-{k_update.every}-{k_update.saturate}"
-              + ("" if getattr(k_update, "stop", "count") == "count" else "-converged")))
+           + ("" if k_update is None else k_update.fingerprint))
 
     rb = k_update is not None and bool(getattr(k_update, "restart_best", False))    # each pass from its best state
     pfp = pfp + ("|restart-best" if rb else "")
@@ -246,14 +245,12 @@ def passes(P, mask, R0, tau0, outdir, K, cap=3000, max_passes=3, log=print, rece
             tau = t_c / sc
             del Pin
         else:
-            if k_update is not None:                   # this pass starts at the ratchet's K (never lower), with its weights
+            if k_update is not None:                   # this pass starts at the ratchet's K (never lower)
                 K = int(k_update.K)
-                shell_w = None if k_update.w is None else np.asarray(k_update.w)
                 k_update.Dacc = Dacc.copy()
                 k_update.where = (ps, 0)
                 if rb:                                 # the pass start, a candidate for the state to continue from
-                    start_state = dict(R=R.copy(), tau=tau.copy(), K=int(k_update.K), x=x_prev,
-                                       w=None if k_update.w is None else np.asarray(k_update.w).copy())
+                    start_state = dict(R=R.copy(), tau=tau.copy(), K=int(k_update.K), x=x_prev)
             R, tau, inf = run_pass(Pc, mask, R, tau, d, K, cap, variant, log=log, ckpt=os.path.join(d, "ckpt.npz"), sym=sym, sym_noise=sym_noise, prior=pass_prior(1.0), shift_ctl=pass_shift_ctl(ps), soft=soft, code=code, shell_w=shell_w, k_update=k_update)
         if rb and Dc == D:                             # continue (or end) from the best state of this pass
             R, tau, rec_rb = restart_pick(k_update, ps, R, tau, start_state, d, log)
