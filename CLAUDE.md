@@ -20,12 +20,12 @@ machine, and how the student wants you to work. Details are in README.md and doc
 - **RELION 5 integration** (docs/relion_external_job.md): `sfsc-relion-external` runs ours as a RELION 5 External job
   on 3D pseudo-subtomograms.
 
-## 2. Where things stand (10 Dec 2026)
+## 2. Where things stand (11 Dec 2026)
 
 - Package: installable (`pip install -e .`), 21 command-line programs (README "Usage").
-- Tests (10 Dec, evening): the 244 CPU tests (pytest count) pass on the development machine; the 14 GPU tests pass on an
-  NVIDIA RTX 4070 SUPER under WSL2, among them reference trajectories (within 1e-12 of the stored ones on that GPU model)
-  and the memory model against measured peaks. Run the CPU tests in their default mode (relative 1e-12);
+- Tests (11 Dec, end of phase 3): the 290 CPU tests (pytest count) pass on the development machine and under WSL2; the 15
+  GPU tests pass on an NVIDIA RTX 4070 SUPER under WSL2, among them reference trajectories (within 1e-12 of the stored
+  ones on that GPU model) and the memory model against measured peaks. Run the CPU tests in their default mode (relative 1e-12);
   `SFSC_GOLDEN_EXACT=1` (bit for bit) holds only on the machine where the stored values were made.
 - Package against the research code (10 Dec): the package's runs of two research commands (unaligned ribosome; simulated
   10 degree cone) followed the research runs (first steps within 1e-13 relative); the record stays with the research
@@ -70,7 +70,15 @@ machine, and how the student wants you to work. Details are in README.md and doc
   each program's output in its own log, a failure names the command and shows the end of its log; settings relion_bin,
   relion_mpi, both empty by default = PATH, no MPI, as before). The starting K and every Dynamic K check use one computation
   (`kratchet.fsc_between_halves`; before, written twice). Same RELION arguments as before (CPU test with fake programs).
-- Next (planned 10 Dec): the final check, reproduction step 0 on the Windows GPU.
+- Done 11 Dec (final check of phase 3, RTX 4070 SUPER): runs capped at 5 accepted steps per pass matched the research
+  runs, the package's runs of 10 Dec and, with K checked every 2 steps so that K rose inside a pass, the K-fix commit
+  (objective within 2e-13 relative, the same K at every check, poses within 1.2e-9 degree). One full run of the unaligned
+  ribosome command followed the research run to the end (the same steps per pass, the same K at all checks, final poses
+  within 1e-5 degree). With `--code=gpu` and no `--gpu-turns` the two ribosome halves at once did not fit the 12 GB GPU
+  (no accepted step in 12 min); with `--gpu-turns` they ran, and the planner (`--code=auto`) chooses turns there. Phase 3
+  is complete.
+- Open: a half stopped by a signal (kill, timeout) leaves its heartbeat at "running", so its partner waits out
+  partner_timeout_min instead of stopping at once.
 - Chlamydomonas: the RELION 5 pipeline (docs/data.md, "Chlamydomonas") was run on the old machines to bin-2
   pseudo-subtomograms (box 144, 3.82 Å per voxel, five tomograms: tomo24, 34, 35, 37, 50). The full run of ours as an
   External job on them was in progress on the old machine on 10 Dec: pass 1, about 190 accepted steps per half after
