@@ -28,23 +28,30 @@ Schedule (default): global 15 deg x 6 rounds (a synthetic test from identity set
 local 3.75 deg within 11.25 deg. Within a round the sub-groups are updated in sequence: e against the average of o, then o against
 the average of the new e (searching both against the other's old average leaves two interleaved frames that swap every round).
 
-Fixed-K mode (default): K is given (--K, default 8), each half is searched separately (search_half).
-Dynamic K mode (--mode=dk, search_dk): the same search, both halves round by round; between rounds K <- max(K, the K measured by
-the gold check between halves, kratchet.gold_k0, RELION), never lower, K >= KMIN; the K a round uses is capped by what its
-grid step resolves, K_round = min(K, max(KMIN, int(CAP_FACTOR / step_rad))), with CAP_FACTOR None (no cap) by default.
-The synthetic test uses a sub-group FSC check instead of RELION (selftest_dk).
+Both modes search both halves together, round by round (search_dk; each round is search_half on one half):
+  --mode=fixed (default)  K = the gold check between the halves at the identity poses (kratchet.gold_k0, RELION), kept for every
+                          round; --fixed-k=N sets K by hand, with no check
+  --mode=dk               Dynamic K: after every round K <- max(K, the gold check between halves), never lower, K >= KMIN; the K
+                          a round uses is capped by what its grid step resolves, K_round = min(K, max(KMIN, int(CAP_FACTOR /
+                          step_rad))), with CAP_FACTOR None (no cap) by default
+Weights: C_r = 1 for r <= KMIN, clip(2F/(1+F), 0, 1) up to K, from the FSC between the half's two sub-groups; --subgroup-cut also
+sets C_r = 0 from the first shell above KMIN where that FSC falls below 0.143 (the earlier rule). The synthetic tests use a
+sub-group FSC check instead of RELION.
 
-Output <run>/<set>/<half>/<tag>/ (simulated sets: <run>/c<c>/<half>/<tag>/): final_R.npy, final_tau.npy (package convention,
-relative to the particles as stored), particle_index.npy, start_R.npy (identity: the search starts from identity for every set),
-record.json (schedule, per-round scores, weights, FSC of the sub-groups, minutes). Dynamic K mode: tag default global_dk, K-check
-files in <unit>/<tag>_kwork/.
+Output <run>/<set>/<half>/<tag>/ (simulated sets: <run>/c<c>/<half>/<tag>/; tag default gs2_fixed | gs2_dk): final_R.npy,
+final_tau.npy (package convention, relative to the particles as stored), particle_index.npy, start_R.npy (identity: the search
+starts from identity for every set), rounds/round_NN_R.npy and _tau.npy (the poses after every round), record.json (schedule, K
+rule, per-round scores, weights, FSC of the sub-groups, share of particles moved by more than 1 deg, minutes). Hand-over arms
+<tag>_after15, <tag>_after7p5, <tag>_after3p75 (default schedule): the poses after the last round of each grid step, as stored
+arms from which the SFSC alignment can start (pipelines.real_data --start=stored:<arm>, pipelines.simulated --start=stored:<arm>).
+K-check files in <unit>/<tag>_kwork/.
 
     python -m sfsc_refine.pipelines.global_search --selftest [--n=32 --D=33 --noise=1.0]   (synthetic check, writes nothing)
     python -m sfsc_refine.pipelines.global_search --selftest-dk [--n=64 --D=33 --noise=1.0]   (the same for the Dynamic K mode)
-    python -m sfsc_refine.pipelines.global_search --resume=RUN --set=SET [--data=DIR] [--halves=A,B]
-                              [--K=8 --margin=3 --max-shift=6 --tag=global]
-    python -m sfsc_refine.pipelines.global_search --resume=RUN --dataset=cone40_loc10 --clusters=0,1 [...]   (simulated sets)
-    python -m sfsc_refine.pipelines.global_search --mode=dk [--schedule=default|short] [--relion-work=RUN (simulated sets)] [...]
+    python -m sfsc_refine.pipelines.global_search --selftest-rounds [--n=64 --D=33 --noise=1.0]  (the round-by-round path; both modes)
+    python -m sfsc_refine.pipelines.global_search --resume=RUN --set=SET [--data=DIR] [--mode=fixed|dk] [--fixed-k=N]
+                              [--subgroup-cut] [--margin=3 --max-shift=6 --tag=T --schedule=default|short]
+    python -m sfsc_refine.pipelines.global_search --resume=RUN --dataset=cone40_loc10 --clusters=0 --relion-work=RUN [...]   (simulated)
     [--n=N: the first N particles of each half; --scratch=DIR: outputs under DIR, not in RUN (timing smoke tests)]
 """
 import json
@@ -144,15 +151,18 @@ def fsc(a, b):
     return num / np.sqrt(np.maximum(da * db, 1e-300))
 
 
-def shell_weights(F, K):
-    """C_r of the module docstring (index = shell), zero at shell 0 and beyond K."""
+def shell_weights(F, K, cut=True):
+    """C_r of the module docstring (index = shell), zero at shell 0 and beyond K. cut=True (the earlier rule): zero from the first
+    shell r > KMIN where the sub-groups' FSC falls below 0.143; cut=False (the default of the command line): no stop, K alone
+    limits the shells."""
     C = np.zeros(len(F))
     live = True
     for r in range(1, min(K, len(F) - 1) + 1):
         if r <= KMIN:
             C[r] = 1.0
             continue
-        live = live and F[r] >= 0.143
+        if cut:
+            live = live and F[r] >= 0.143
         C[r] = float(np.clip(2 * F[r] / (1 + F[r]), 0, 1)) if live else 0.0
     return C
 
@@ -238,9 +248,9 @@ def sub_average(P, mask, R, tau):
     return rs.average(rs.half_sums(P, mask, R, tau), "divide") * soft_sphere(P.shape[-1])
 
 
-def search_half(P, mask, R0=None, tau0=None, K=8, margin=3, max_shift=6.0, schedule=SCHEDULE, log=print):
+def search_half(P, mask, R0=None, tau0=None, K=8, margin=3, max_shift=6.0, schedule=SCHEDULE, log=print, subgroup_cut=True):
     """Poses (R, tau) of one half by the schedule. P (n, D, D, D); mask: the set's wedge mask file array (centred Fourier grid).
-    max_shift in full-box voxels. Returns (R, tau, info)."""
+    max_shift in full-box voxels. subgroup_cut: shell_weights' cut (the command line's default: off). Returns (R, tau, info)."""
     P = np.asarray(P, dtype=np.float64)
     n, D = len(P), P.shape[-1]
     Dc = min(D if D % 2 else D - 1, 2 * (K + margin) + 1)
@@ -249,12 +259,13 @@ def search_half(P, mask, R0=None, tau0=None, K=8, margin=3, max_shift=6.0, sched
     tau = np.zeros((n, 3)) if tau0 is None else np.asarray(tau0, dtype=float).copy()
     grp = [np.arange(0, n, 2), np.arange(1, n, 2)]
     Wc = crop_centred(np.asarray(mask, dtype=float), Dc)
-    info = dict(K=K, margin=margin, box=D, cropped_box=Dc, max_shift_vox=max_shift, schedule=[list(s) for s in schedule], rounds=[])
+    info = dict(K=K, margin=margin, box=D, cropped_box=Dc, max_shift_vox=max_shift, schedule=[list(s) for s in schedule],
+                subgroup_cut=bool(subgroup_cut), rounds=[])
     for rnd, (kind, step, radius) in enumerate(schedule, 1):
         t0 = time.time()
         avg = [sub_average(P[g], mask, R[g], tau[g]) for g in grp]
         F = fsc(avg[0], avg[1])
-        C = shell_weights(F, K)
+        C = shell_weights(F, K, cut=subgroup_cut)
         from sfsc_refine.optimise import trans_align as ta
         # the particles of this round: the stored particles moved by the current shift, so that the search finds the remainder
         d_old = np.einsum("nij,nj->ni", R, tau)                         # the raw shift applied before this round
@@ -280,6 +291,7 @@ def search_half(P, mask, R0=None, tau0=None, K=8, margin=3, max_shift=6.0, sched
         info["rounds"].append(dict(round=rnd, kind=kind, step_deg=step, radius_deg=radius, fsc_subgroups=[round(float(x), 4) for x in F[:K + 2]],
                                    weights=[round(float(x), 4) for x in C[:K + 1]], score_median=float(np.median(scores)),
                                    rotation_change_median_deg=float(np.median(moved)), shift_step_median_vox=float(np.median(np.linalg.norm(d_add, axis=1))),
+                                   moved_over_1deg_share=float(np.mean(np.asarray(moved) > 1.0)),      # how many particles a round still moves
                                    minutes=(time.time() - t0) / 60))
         log(f"[global] round {rnd} ({kind}, {step} deg): score median {np.median(scores):.4f}, rotation change median {np.median(moved):.1f} deg, "
             f"shift step median {np.median(np.linalg.norm(d_add, axis=1)):.2f} vox, sub-group FSC shells 1-{K}: "
@@ -346,33 +358,97 @@ def k_round(K, step, cap):
     return K if cap is None else min(K, max(KMIN, int(cap / math.radians(step))))
 
 
-def search_dk(P, mask, halves, k_check, schedule=SCHEDULE, margin=3, max_shift=6.0, cap="module", log=print):
+def search_dk(P, mask, halves, k_check, schedule=SCHEDULE, margin=3, max_shift=6.0, cap="module", log=print,
+              k_update=True, fixed_k=None, subgroup_cut=True, keep_rounds=None):
     """Both halves from identity, round by round with search_half (one round each); K by Dynamic K between halves (k_check after every
-    round, never lower), the round's K capped by its grid step. halves: {h: particle indices}; k_check(round, R, tau) -> (K, record)."""
+    round, never lower), the round's K capped by its grid step. halves: {h: particle indices}; k_check(round, R, tau) -> (K, record).
+    k_update=False = the fixed mode (K from the check at the identity poses, kept; no checks after the rounds);
+    fixed_k=N sets K by hand (no check at all; k_check may be None); subgroup_cut as search_half; keep_rounds: a list that receives
+    {h: (R, tau)} after every round. The defaults are the Dynamic K mode of 6 Dec."""
     R = {h: np.tile(np.eye(3), (len(i), 1, 1)) for h, i in halves.items()}
     tau = {h: np.zeros((len(i), 3)) for h, i in halves.items()}
     cap = CAP_FACTOR if cap == "module" else cap
-    K0, rec0 = k_check(0, R, tau)
+    if fixed_k is not None:
+        K0, rec0, rule = int(fixed_k), dict(rule="set by hand (--fixed-k)"), "set by hand"
+    else:
+        K0, rec0 = k_check(0, R, tau)
+        rule = "Dynamic K between halves" if k_update else "between halves at the identity poses, kept"
     K = max(int(K0), KMIN)
-    info = dict(mode="dk", score="constrained correlation (search_half)", K0=int(K0), cap_factor=cap,
-                margin=margin, max_shift_vox=max_shift, schedule=[list(x) for x in schedule], k_checks=[dict(round=0, K=int(K0), **rec0)], rounds=[])
-    log(f"[global-dk] K0 between halves {K0} -> K {K}")
+    upd = k_update and fixed_k is None
+    info = dict(mode="dk" if upd else "fixed", k_rule=rule, subgroup_cut=bool(subgroup_cut), score="constrained correlation (search_half)",
+                K0=int(K0), cap_factor=cap, margin=margin, max_shift_vox=max_shift, schedule=[list(x) for x in schedule],
+                k_checks=[dict(round=0, K=int(K0), **rec0)], rounds=[])
+    log(f"[global-{info['mode']}] K0 {K0} ({rule}) -> K {K}; sub-group cut {'on' if subgroup_cut else 'off'}")
     for rnd, (kind, step, radius) in enumerate(schedule, 1):
         Kd, Kr = K, k_round(K, step, cap)
         hr = {}
         for h, idx in halves.items():
             R[h], tau[h], ih = search_half(P[idx], mask, R0=R[h], tau0=tau[h], K=Kr, margin=margin, max_shift=max_shift,
-                                           schedule=((kind, step, radius),), log=lambda m: None)
+                                           schedule=((kind, step, radius),), log=lambda m: None, subgroup_cut=subgroup_cut)
             hr[h] = ih["rounds"][0]
-        Kn, rec = k_check(rnd, R, tau)
-        K = max(K, int(Kn))
-        info["k_checks"].append(dict(round=rnd, K=int(Kn), **rec))
-        info["rounds"].append(dict(round=rnd, kind=kind, step_deg=step, radius_deg=radius, K_dynamic=Kd, K_used=Kr, K_check=int(Kn), K_next=K,
-                                   halves=hr))
-        log(f"[global-dk] round {rnd} ({kind}, {step} deg) K {Kr}: " + "; ".join(
-            f"{h} score {hr[h]['score_median']:.4f}, change {hr[h]['rotation_change_median_deg']:.1f} deg, {hr[h]['minutes']:.1f} min" for h in hr)
-            + f"; K check {Kn} -> K {K}")
+        if upd:
+            Kn, rec = k_check(rnd, R, tau)
+            K = max(K, int(Kn))
+            info["k_checks"].append(dict(round=rnd, K=int(Kn), **rec))
+        else:
+            Kn = None
+        info["rounds"].append(dict(round=rnd, kind=kind, step_deg=step, radius_deg=radius, K_dynamic=Kd, K_used=Kr,
+                                   K_check=None if Kn is None else int(Kn), K_next=K, halves=hr))
+        if keep_rounds is not None:
+            keep_rounds.append({h: (R[h].copy(), tau[h].copy()) for h in halves})
+        log(f"[global-{info['mode']}] round {rnd} ({kind}, {step} deg) K {Kr}: " + "; ".join(
+            f"{h} score {hr[h]['score_median']:.4f}, change {hr[h]['rotation_change_median_deg']:.1f} deg "
+            f"({100 * hr[h]['moved_over_1deg_share']:.1f} % > 1 deg), {hr[h]['minutes']:.1f} min" for h in hr)
+            + ("" if Kn is None else f"; K check {Kn} -> K {K}"))
     return R, tau, info
+
+
+def handover_points(schedule):
+    """[(name suffix, round number)]: after the last round of each grid step, in order (default: after15 = round 6, after7p5 = 7,
+    after3p75 = 8)."""
+    out = []
+    for rnd, (kind, step, radius) in enumerate(schedule, 1):
+        nxt = schedule[rnd][1] if rnd < len(schedule) else None
+        if nxt != step:
+            out.append(("after" + (f"{step:g}".replace(".", "p")), rnd))
+    return out
+
+
+def selftest_rounds(n=64, D=33, noise=1.0, seed=20261211, schedule=SCHEDULE):
+    """Synthetic test of the round-by-round path (writes nothing). Gating (the exit code): (1) the new round-by-round path with K set by hand to 8 and the
+    sub-group cut gives the poses of the old per-half path (search_half with the whole schedule): largest angle below 1e-6 deg
+    (small-angle exact measure 2 asin(|R1 - R2|_F / (2 sqrt 2)); arccos is limited to ~1e-6 deg near 0), or (rounding fallback, plan
+    section 5) at least 99 % of particles per half within 1e-3 deg; (2) the saved rounds: one per round, the last equal to the final
+    poses; the default schedule's hand-over points. Reported, not gating (method quality is a question for real
+    data, and a coarse synthetic result must not stop a run): the fixed mode (K from the check at identity, kept; synthetic sub-group K check) and
+    Dynamic K, both without the cut, from identity: median angle from one common rotation against 2 x the last step per half."""
+    P, w, Rt, dt = make_synthetic(2 * n, D, noise, seed)
+    hv = {"A": np.arange(0, 2 * n, 2), "B": np.arange(1, 2 * n, 2)}
+    quiet = lambda m: None
+    res, ok = {}, True
+    old = {h: search_half(P[idx], w, K=8, margin=3, max_shift=5.0, log=quiet, schedule=schedule)[:2] for h, idx in hv.items()}
+    kept = []
+    Rn, tn, _ = search_dk(P, w, hv, None, schedule=schedule, max_shift=5.0, log=quiet, fixed_k=8, subgroup_cut=True, keep_rounds=kept)
+    for h in hv:
+        a = np.degrees(2 * np.arcsin(np.clip(np.linalg.norm(old[h][0] - Rn[h], axis=(1, 2)) / (2 * np.sqrt(2)), 0, 1)))
+        exact = float(a.max()) < 1e-6
+        frac = float(np.mean(a < 1e-3))
+        res[f"equal_{h}"] = dict(largest_deg=float(a.max()), share_within_1e_3_deg=frac, exact=exact)
+        ok &= exact or frac >= 0.99
+    ok &= len(kept) == len(schedule) and all(np.array_equal(kept[-1][h][0], Rn[h]) for h in hv)
+    res["rounds_saved"] = len(kept)
+    for lab, upd in (("fixed_between_halves", False), ("dynamic_K", True)):
+        R, tau, info = search_dk(P, w, hv, subgroup_k_check(P, hv, w), schedule=schedule, max_shift=5.0, log=quiet, k_update=upd,
+                                 subgroup_cut=False)
+        sp = {h: common_spread(R[h], Rt[hv[h]]) for h in hv}
+        res[lab] = dict(spread_deg=sp, K_per_round=[r["K_used"] for r in info["rounds"]], mode=info["mode"], k_rule=info["k_rule"])
+        res[lab]["below_2x_last_step"] = all(sp[h] < 2 * schedule[-1][1] for h in hv)        # reported, not gating
+    res["handover_points"] = handover_points(schedule)
+    if schedule == SCHEDULE:
+        ok &= res["handover_points"] == [("after15", 6), ("after7p5", 7), ("after3p75", 8)]
+    print(json.dumps(res, indent=1))
+    print("SELFTEST-ROUNDS", "PASS" if ok else "FAIL")
+    return ok
 
 
 def selftest_dk(n=64, D=33, noise=1.0, seed=20261206):
@@ -461,8 +537,10 @@ from sfsc_refine.utils.cli import Options                       # noqa: E402
 
 # every option main reads (tests/cpu/test_cli.py checks this); anything else stops the program
 OPTIONS = Options(values=("n", "D", "noise", "scratch", "resume", "tag", "dataset", "clusters", "set", "data", "mode",
-                          "halves", "K", "margin", "max-shift", "schedule", "relion-work"),
-                  flags=("selftest", "selftest-dk"),
+                          "fixed-k", "margin", "max-shift", "schedule", "relion-work"),
+                  flags=("selftest", "selftest-dk", "selftest-rounds", "subgroup-cut"),
+                  removed={"halves": "both halves are searched together, round by round",
+                           "K": "K is chosen between the halves (--mode=fixed or dk), or set by hand with --fixed-k=N"},
                   prog="sfsc-global-search")
 
 
@@ -476,6 +554,8 @@ def main():
         sys.exit(0 if selftest(int(args.get("n", 32)), int(args.get("D", 33)), float(args.get("noise", 1.0))) else 1)
     if "--selftest-dk" in sys.argv:
         sys.exit(0 if selftest_dk(int(args.get("n", 64)), int(args.get("D", 33)), float(args.get("noise", 1.0))) else 1)
+    if "--selftest-rounds" in sys.argv:
+        sys.exit(0 if selftest_rounds(int(args.get("n", 64)), int(args.get("D", 33)), float(args.get("noise", 1.0))) else 1)
     import contextlib
     from sfsc_refine.utils import run_folder as B
     from sfsc_refine.pipelines import simulated_eman2 as fca
@@ -488,7 +568,6 @@ def main():
     out = Path(scratch) if scratch else runs.RESULTS_HOME / args["resume"]
     logs = Path(scratch) if scratch else runs.LOGS_HOME / args["resume"]
     logs.mkdir(parents=True, exist_ok=True)
-    tag = args.get("tag", "global")
     n_max = int(args["n"]) if "n" in args else None
     if "dataset" in args:                                   # simulated sets, one unit per protein
         name = args["dataset"]
@@ -496,46 +575,35 @@ def main():
     else:
         name = args["set"]
         units = [(name, (lambda: ra.load(name, args.get("data"))[:2]))]
-    if args.get("mode", "fixed") == "dk":                   # Dynamic K mode (same score, K by Dynamic K between halves)
-        return main_dk(args, units, name, out, logs, fca, ra, oc, runs, B, contextlib, n_max)
-    with open(logs / f"global-search_{name}_{args.get('halves', 'A,B').replace(',', '-')}.log", "a", encoding="utf-8") as lf:
-        tee = B._Tee(lf, sys.__stdout__)
-        with contextlib.redirect_stdout(tee), contextlib.redirect_stderr(tee):
-          for unit, loader in units:
-            P, mask = loader()
-            for h, idx in fca.halves(len(P)).items():
-                if h not in args.get("halves", "A,B").split(","):
-                    continue
-                if n_max is not None:
-                    idx = idx[:n_max]
-                d = naming.arm_dir(out, unit, h, tag)
-                if (d / "final_R.npy").exists():
-                    print(f"[{name}/{unit}/{h}/{tag}] done before; skipped", flush=True)
-                    continue
-                naming.write_arm_config(d, "sfsc-global-search", name, unit, h, tag)   # what this arm is
-                t0 = time.time()
-                # from identity for every set: a global search must not use a stored alignment
-                R, tau, info = search_half(P[idx], mask, K=int(args.get("K", 8)), margin=int(args.get("margin", 3)), max_shift=float(args.get("max-shift", 6)))
-                np.save(d / "final_R.npy", R)
-                np.save(d / "final_tau.npy", tau)
-                np.save(d / "particle_index.npy", idx)
-                np.save(d / "start_R.npy", np.tile(np.eye(3), (len(idx), 1, 1)))
-                oc.dump(d / "record.json", dict(cluster=unit, half=h, method=tag, dataset=name, n=len(idx), wall_minutes=(time.time() - t0) / 60,
-                                                code="global_search.search_half (from identity; one wedge per set)", **info))
-                print(f"[{name}/{unit}/{h}/{tag}] done in {(time.time() - t0) / 60:.1f} min", flush=True)
+    return main_search(args, units, name, out, logs, fca, ra, oc, runs, B, contextlib, n_max)
 
 
-def main_dk(args, units, name, out, logs, fca, ra, oc, runs, B, contextlib, n_max):
-    """--mode=dk: both halves round by round (search_dk), K by the gold check between halves after every round (kratchet.gold_k0,
-    RELION): real sets with this run's relion_work and the set's stored-pose frame (pipelines.real_data.load's start poses), as the K0
-    of pipelines.real_data; simulated sets with --relion-work=RUN (<RUN>/c<c>/relion_average), as the K0 of pipelines.simulated. Output <unit>/<half>/<tag,
-    default global_dk>/; K-check files in <unit>/<tag>_kwork/."""
-    tag = args.get("tag", "global_dk")
-    schedule = SCHEDULES[args.get("schedule", "default")]
+def main_search(args, units, name, out, logs, fca, ra, oc, runs, B, contextlib, n_max):
+    """Both halves round by round (search_dk) in either mode. --mode=fixed (default): K from the gold check between the halves at the
+    identity poses, kept for every round; --fixed-k=N: K set by hand, no check; --mode=dk: Dynamic K between halves (the check after
+    every round). The check (kratchet.gold_k0, RELION): real sets with this run's relion_work and the set's stored-pose frame
+    (pipelines.real_data.load's start poses), as the K0 of pipelines.real_data; simulated sets with --relion-work=RUN
+    (<RUN>/c<c>/relion_average), as the K0 of pipelines.simulated. --subgroup-cut: the within-half cut of the weights (off by
+    default). Output <unit>/<half>/<tag>/ (default gs2_fixed | gs2_dk; rounds/ inside), the hand-over arms <unit>/<half>/<tag>_after<step>/,
+    K-check files in <unit>/<tag>_kwork/."""
+    mode = args.get("mode", "fixed")
+    if mode not in ("fixed", "dk"):
+        raise UserError(f"--mode={mode}: fixed or dk")
+    fixed_k = int(args["fixed-k"]) if "fixed-k" in args else None
+    if mode == "dk" and fixed_k is not None:
+        raise UserError("--fixed-k goes with --mode=fixed")
+    cut = "--subgroup-cut" in sys.argv
+    tag = args.get("tag", "gs2_dk" if mode == "dk" else "gs2_fixed")
+    sname = args.get("schedule", "default")
+    if sname not in SCHEDULES:
+        raise UserError(f"--schedule={sname}: one of {', '.join(SCHEDULES)}")
+    schedule = SCHEDULES[sname]
     sim = "dataset" in args
-    if sim and "relion-work" not in args:
-        raise UserError("--mode=dk on a simulated set needs --relion-work=RUN")
-    with open(logs / f"global-search-dk_{name}_{tag}.log", "a", encoding="utf-8") as lf:
+    need_check = fixed_k is None
+    if sim and need_check and "relion-work" not in args:
+        raise UserError("the K check on a simulated set needs --relion-work=RUN (or --fixed-k=N)")
+    points = handover_points(schedule)
+    with open(logs / f"global-search-{mode}_{name}_{tag}.log", "a", encoding="utf-8") as lf:
         tee = B._Tee(lf, sys.__stdout__)
         with contextlib.redirect_stdout(tee), contextlib.redirect_stderr(tee):
             for unit, loader in units:
@@ -544,31 +612,49 @@ def main_dk(args, units, name, out, logs, fca, ra, oc, runs, B, contextlib, n_ma
                     continue
                 if sim:
                     P, mask = loader()
-                    rw, Q = runs.RESULTS_HOME / args["relion-work"] / unit / "relion_average", None
+                    rw, Q = (runs.RESULTS_HOME / args["relion-work"] / unit / "relion_average", None) if need_check else (None, None)
                 else:
                     P, mask, Q, _man = ra.load(name, args.get("data"))
                     rw = out / name / "relion_work"
                 halves = fca.halves(len(P))
                 if n_max is not None:
                     halves = {h: i[:n_max] for h, i in halves.items()}
-                for h in halves:                                # what these arms are (both made by one search)
+                for h in halves:                                # what these arms are (all made by one search)
                     naming.write_arm_config(naming.arm_dir(out, unit, h, tag), "sfsc-global-search", name, unit, h, tag)
+                    for s, _ in points:
+                        naming.write_arm_config(naming.arm_dir(out, unit, h, f"{tag}_{s}"), "sfsc-global-search", name, unit, h, f"{tag}_{s}")
                 t0 = time.time()
-                kc = gold_k_check(P, halves, rw, Q, out / unit / f"{tag}_kwork", log=lambda m: print(m, flush=True))
+                kc = gold_k_check(P, halves, rw, Q, out / unit / f"{tag}_kwork", log=lambda m: print(m, flush=True)) if need_check else None
+                kept = []
                 R, tau, info = search_dk(P, mask, halves, kc, schedule=schedule, margin=int(args.get("margin", 3)),
-                                         max_shift=float(args.get("max-shift", 6)), log=lambda m: print(m, flush=True))
+                                         max_shift=float(args.get("max-shift", 6)), log=lambda m: print(m, flush=True),
+                                         k_update=(mode == "dk"), fixed_k=fixed_k, subgroup_cut=cut, keep_rounds=kept)
+                code = (f"global_search.search_dk (from identity; search_half per round; K: {info['k_rule']}; sub-group cut "
+                        f"{'on' if cut else 'off'}; one wedge per set)")
                 for h, idx in halves.items():
                     d = naming.arm_dir(out, unit, h, tag)
-                    d.mkdir(parents=True, exist_ok=True)
+                    (d / "rounds").mkdir(parents=True, exist_ok=True)
+                    for k, rp in enumerate(kept, 1):
+                        np.save(d / "rounds" / f"round_{k:02d}_R.npy", rp[h][0])
+                        np.save(d / "rounds" / f"round_{k:02d}_tau.npy", rp[h][1])
                     np.save(d / "final_R.npy", R[h])
                     np.save(d / "final_tau.npy", tau[h])
                     np.save(d / "particle_index.npy", idx)
                     np.save(d / "start_R.npy", np.tile(np.eye(3), (len(idx), 1, 1)))
                     oc.dump(d / "record.json", dict(cluster=unit, half=h, method=tag, dataset=name, n=len(idx), wall_minutes=(time.time() - t0) / 60,
-                                                    code="global_search.search_dk (from identity; search_half per round; Dynamic K between halves; one wedge per set)",
-                                                    schedule_name=args.get("schedule", "default"), **info))
-                print(f"[{name}/{unit}/{tag}] both halves done in {(time.time() - t0) / 60:.1f} min", flush=True)
-
+                                                    code=code, schedule_name=sname, handover_arms=[f"{tag}_{s}" for s, _ in points], **info))
+                    for s, rnd in points:          # the hand-over arms: the poses after round rnd, as a stored arm of this run
+                        e = naming.arm_dir(out, unit, h, f"{tag}_{s}")
+                        np.save(e / "final_R.npy", kept[rnd - 1][h][0])
+                        np.save(e / "final_tau.npy", kept[rnd - 1][h][1])
+                        np.save(e / "particle_index.npy", idx)
+                        np.save(e / "start_R.npy", np.tile(np.eye(3), (len(idx), 1, 1)))
+                        oc.dump(e / "record.json", dict(cluster=unit, half=h, method=f"{tag}_{s}", dataset=name, n=len(idx),
+                                                        handover_of=tag, after_round=rnd, round=info["rounds"][rnd - 1], mode=info["mode"],
+                                                        k_rule=info["k_rule"], subgroup_cut=cut, K0=info["K0"], schedule_name=sname,
+                                                        code=f"poses after round {rnd} of {tag} ({code})"))
+                print(f"[{name}/{unit}/{tag}] both halves done in {(time.time() - t0) / 60:.1f} min; hand-over arms "
+                      + ", ".join(f"{tag}_{s} (round {r})" for s, r in points), flush=True)
 
 if __name__ == "__main__":
     main()

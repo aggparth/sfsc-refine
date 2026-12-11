@@ -11,8 +11,10 @@ Per protein c and half h (A = even, B = odd index within the protein):
           iteration converted as there (EMAN2: R as its final_R.npy, shifts with the axes reversed, signs +, as is; RELION: as
           relion.baseline imports run_data.star); the mean shift removed (a common shift only moves the map).
           --start=global-search|global: the poses of pipelines.global_search in the source run (<RUN>/c<c>/<half>/global_dk, its
-          Dynamic K mode, or global, on 8 shells). --start=direct: R0 = I, tau0 = 0, no source run. Old spellings still work,
-          with a note: --start=identity (now direct), --start=global_dk (global-search)
+          Dynamic K mode, or global, on 8 shells). --start=stored:<arm>: the final poses of any arm stored in the source run
+          (<RUN>/c<c>/<half>/<arm>, e.g. the global search's hand-over arms gs2_fixed_after15), method name sfsc_<arm>.
+          --start=direct: R0 = I, tau0 = 0, no source run. Old spellings still work, with a note: --start=identity (now direct),
+          --start=global_dk (global-search)
   K       Dynamic K between the halves (k_selection.kratchet): the starting K once from both halves' start poses by RELION's
           FSC of half A against half B (kratchet.gold_k0, cached per protein; --starting-k=between-halves, the only choice), then
           measured again every --dynamic-k-every accepted steps (5) and wherever the optimiser stops; K only rises (old spellings
@@ -89,6 +91,13 @@ def start_poses(dataset, start, source, c, h, idx):
         return (np.load(d / "final_R.npy"), np.load(d / "final_tau.npy"),
                 dict(start_from=start, start_iteration=None, start_run=source, start_choice="global_search.py" + ("" if start == "global" else " --mode=dk"),
                      start_pick=start))
+    if start.startswith("stored:"):                        # any stored arm of the source run (e.g. the global search's hand-over
+        arm = start.split(":", 1)[1]                       # arms), read as the global arms above (shifts as stored)
+        d = naming.find_arm(runs.RESULTS_HOME / source, f"c{c}", h, arm)
+        if not np.array_equal(np.load(d / "particle_index.npy"), idx):
+            raise UserError(f"{source} c{c} half {h}: {arm}'s particles are not this half's (another split)")
+        return (np.load(d / "final_R.npy"), np.load(d / "final_tau.npy"),
+                dict(start_from=start, start_iteration=None, start_run=source, start_choice=f"stored arm {arm}", start_pick=arm))
     from sfsc_refine.relion import iterations as fit
     rn, x = fit.newest_choice(dataset, start, source, c)
     it = x["chosen_iteration"] if x["chosen_iteration"] is not None else (x["chosen_per_half"] or {}).get(h)
@@ -169,9 +178,9 @@ def main():
     start, source = START.get(args["start"], args["start"]), args.get("source")
     if not (start == "identity" or source):
         raise UserError("--source=RUN is needed for --start=eman2|relion|global-search|global")
-    if start not in METHOD:
-        raise UserError(f"--start={args['start']}: one of eman2, relion, direct, global-search, global")
-    method = METHOD[start]
+    if start not in METHOD and not (start.startswith("stored:") and len(start) > 7):
+        raise UserError(f"--start={args['start']}: one of eman2, relion, direct, global-search, global, stored:<arm>")
+    method = METHOD[start] if start in METHOD else "sfsc_" + start.split(":", 1)[1]
     clusters = [int(x) for x in args.get("clusters", "0,1,2,3,4").split(",")]
     want = args.get("halves", "A,B").split(",")
     cap = int(args.get("cap", CAP))
@@ -250,7 +259,7 @@ def main():
                         ii = H2[hh] if n_half is None else H2[hh][:n_half]
                         Rh_, th_, _ = (R0, tau0, None) if hh == h else start_poses(dataset, start, source, c, hh, H2[hh])
                         st_[hh] = dict(idx=ii, R=Rh_[:len(ii)], tau=th_[:len(ii)])
-                    skey = f"{start}" + ("" if n_half is None else f"_n{n_half}")
+                    skey = start.replace(":", "-") + ("" if n_half is None else f"_n{n_half}")   # no ":" in file names (stored:<arm>)
                     K0, j0, f0, ex0 = pair.starting_k(out / f"c{c}" / f"k0ab_{skey}.json", out / f"c{c}" / f"k0ab_work_{skey}",
                                                       st_["A"], st_["B"], rw, None, P.shape[-1])
                     kr_.set_initial(K0, j0, f0, ex0)
