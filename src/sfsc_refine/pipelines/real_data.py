@@ -14,7 +14,9 @@ The two halves exchange their poses through a sync folder, so half A and half B 
 (--halves=A and --halves=B); a half waiting for the other stops when the other has stopped or has written no heartbeat for
 15 minutes (k_selection.pair; setting partner_timeout_min). --starting-k chooses how the starting K is computed: rule (default), by Dynamic K's own
 between-halves check at the start poses; between-halves, once from both halves' start poses (k_selection.kratchet.gold_k0),
-cached per set and start. --restart-best lets each pass continue from its best state (under test). --gpu-turns makes the two
+cached per set and start. Restarts (since 12 Dec 2026 the default; --no-restart-best: the run of before): each pass continues
+from its best state when the last checks fell below it (optimise.passes.restart_pick); an unfinished half keeps the setting it
+started with (optimise.passes.restart_setting); --restart-best still works, with a note. --gpu-turns makes the two
 halves take turns on the GPU (with --code=auto the plan may also choose turns). Old spellings still work, with a note: --start-from (now --start), --k0=ab
 (--starting-k=between-halves), --k-update (--dynamic-k-every).
 
@@ -52,7 +54,7 @@ The starting K is measured with the start shifts applied. Mean start shifts are 
     python -m sfsc_refine.pipelines.real_data --init [--scratch=DIR]                       (prints RUN=<the run folder>)
     python -m sfsc_refine.pipelines.real_data --resume=RUN --set=SET --halves=A|B --tag=NAME [--code=auto|gpu|stream] [--data=DIR]
                           [--cap=3000] [--start=SPEC [--start-run=RUN: where the start run is, default RUN]]
-                          [--dynamic-k-every=5] [--starting-k=rule|between-halves] [--restart-best] [--gpu-turns]
+                          [--dynamic-k-every=5] [--starting-k=rule|between-halves] [--no-restart-best] [--gpu-turns]
                           [--n=N --scratch=DIR: smoke tests only] [--allow-dirty]
 Output: results/<date>/<run>/<set>/<half>/sfsc_<tag>/ per half as above.
 """
@@ -126,6 +128,23 @@ def relion_poses(star, Q, idx, sub):
 
 
 START_HELP = "direct, global-search, eman2:N, relion:N, relion:final or stored:METHOD"
+
+
+def restarts_of(argv, every):
+    """Restarts on or off for this invocation: on by default (12 Dec 2026), off with --no-restart-best; --restart-best, the option
+    of before, still works with a note. Restarts need the Dynamic K checks: with --dynamic-k-every=0 they are off (a note), unless
+    --restart-best was given (an error, as before)."""
+    if "--restart-best" in argv and "--no-restart-best" in argv:
+        raise UserError("--restart-best and --no-restart-best: give one")
+    if "--restart-best" in argv:
+        print("note: --restart-best is the default since 12 Dec 2026 (the option still works)", file=sys.stderr)
+    on = "--no-restart-best" not in argv
+    if on and every <= 0:
+        if "--restart-best" in argv:
+            raise UserError("--restart-best needs --dynamic-k-every > 0")
+        print("note: no restarts (they need the Dynamic K checks, --dynamic-k-every > 0)", file=sys.stderr)
+        on = False
+    return on
 
 
 def old_start(v):
@@ -229,7 +248,7 @@ def _options():
                            "starting-k", "k-rule", "k-stop", "n", "scratch"),
                    renamed={"start-from": ("start", old_start), "k-update": ("dynamic-k-every", None),
                             "k0": ("starting-k", {"ab": "between-halves"})},
-                   flags=("init", "restart-best", "gpu-turns", "allow-dirty"),
+                   flags=("init", "restart-best", "no-restart-best", "gpu-turns", "allow-dirty"),
                    removed={k: gone for k in ("method", "sym", "sym-axis", "sym-noise", "soft", "prior", "shift-shells",
                                               "freeze-shifts-after-pass", "phase-null", "seed", "step-scale", "transform", "K",
                                               "k-saturate")},
@@ -291,6 +310,7 @@ def main():
                    k0={"rule": "rule", "between-halves": "ab"}[sk])                            # ones); k0 as recorded before
     if not (n_half is None or scratch is not None):
         raise UserError("--n is for smoke tests only")
+    restart_best = restarts_of(sys.argv, kr_args["every"])
     from sfsc_refine.utils import progress                     # progress.log, progress/<arm>.json, README.md and figures
     with open(logs / f"real-align_{name}_{'-'.join(want)}.log", "a", encoding="utf-8") as lf, \
             progress.Tracker(logs, run_dir=out, cap=cap, stop_rel=FAST_VARIANT["stop_rel"]) as prog:
@@ -310,6 +330,8 @@ def main():
                 naming.write_arm_config(d, "sfsc-real", name, name, h, folder)   # what this arm is
                 if scratch is None:                         # this invocation's code, in the arm folder (see oc.write_arm_provenance)
                     oc.write_arm_provenance(str(d), prov_files, dict(arm=key))
+                from sfsc_refine.optimise import passes as tp_      # an unfinished half keeps its restart setting
+                tp_.restart_setting(d, restart_best)
                 from sfsc_refine.k_selection import pair as kp  # the pair's sync folder: plan, GPU turn, starting K, heartbeat
                 pair = kp.HalfPair(out / name / f"kr_sync_{folder}", h, log=lambda m: print(m, flush=True), log_file=lf.name).start()
                 from sfsc_refine.optimise import passes as tp   # the objective, batches and turns (plan.choose), in plan.json;
@@ -325,9 +347,7 @@ def main():
                 kr_ = krm.KRatchet(d / "kr", kr_args["every"], sel, out / name / "relion_work", R0_all, h, pair.sync,
                                    P.shape[-1], log=lambda m: print(m, flush=True))
                 kr_.pair = pair                                 # a wait at a check stops when the other half has stopped
-                if "--restart-best" in sys.argv:                # each pass continues from its best state
-                    if kr_args["every"] <= 0:
-                        raise UserError("--restart-best needs --dynamic-k-every > 0")
+                if restart_best:                                # each pass continues from its best state (the default)
                     kr_.restart_best = True
                 if choice.turns:                                # the two halves of the pair take turns on the GPU
                     kr_.turn = pair.gpu_turn()

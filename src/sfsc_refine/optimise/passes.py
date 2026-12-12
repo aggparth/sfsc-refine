@@ -78,6 +78,28 @@ def code_of_checkpoint(outdir):
     return None
 
 
+def restart_setting(d, restart_best):
+    """The restart setting of one half's folder d (restarts by default since 12 Dec 2026): an unfinished half keeps the setting it
+    started with. Recorded in d/restart_setting.json; a half begun before the record existed (a checkpoint, no record) ran with
+    restarts only if its first invocation's command line (d/provenance.json) had --restart-best. A different setting stops the
+    program with the option to give; otherwise the setting is recorded."""
+    import json
+    from pathlib import Path
+    from sfsc_refine.utils.errors import UserError
+    d = Path(d)
+    f, was = d / "restart_setting.json", None
+    if f.exists():
+        was = bool(json.load(open(f))["restart_best"])
+    elif (d / "passes_ckpt.npz").exists() or any(d.glob("pass*/ckpt.npz")):
+        cmd = json.load(open(d / "provenance.json")).get("command", "") if (d / "provenance.json").exists() else ""
+        was = "--restart-best" in cmd.split()
+    if was is not None and was != bool(restart_best):
+        raise UserError(f"{d}: this half started {'with' if was else 'without'} restarts; resume it with "
+                        f"{'--restart-best' if was else '--no-restart-best'}")
+    d.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(dict(restart_best=bool(restart_best))))
+
+
 def run_pass(P, mask, R0, tau0, outdir, K, cap, variant, code, log=print, ckpt=None, k_update=None, settings=None):
     import importlib
     if code not in ("gpu", "stream"):

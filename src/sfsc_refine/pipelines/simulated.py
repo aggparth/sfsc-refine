@@ -37,8 +37,8 @@ Per protein c and half h (A = even, B = odd index within the protein):
           checkpoint); align.json rebuilt (simulated_eman2.collect)
   methods METHOD maps --start to the folder name (eman2 -> sfsc_e2rule, relion -> sfsc_relstart, direct -> sfsc_fast,
           global -> sfsc_global, global_dk -> sfsc_globaldk; global-search and stored:<arm> -> sfsc_<arm>, e.g. sfsc_gs2_dk),
-          then _crab (Dynamic K between halves), _rb (--restart-best,
-          under test) and _gpu. Until 10 Dec 2026 the folders began with trans_ instead of sfsc_: a protein of the run that
+          then _crab (Dynamic K between halves), _rb (restarts: the default since 12 Dec 2026; --no-restart-best: none, the
+          folder of before) and _gpu. Until 10 Dec 2026 the folders began with trans_ instead of sfsc_: a protein of the run that
           already has the trans_ folder keeps using it (a finished half is skipped, an unfinished one resumes).
 Nothing here uses the true poses.
 
@@ -46,7 +46,7 @@ Nothing here uses the true poses.
     python -m sfsc_refine.pipelines.simulated --resume=RUN --dataset=SET --start=eman2|relion|direct|global-search|global
                                        [--source=RUN] [--clusters=C] [--halves=A|B] [--cap=3000] [--n=N (tests)]
                                        --relion-work=RUN [--dynamic-k-every=5] [--code=auto|gpu|stream] [--gpu-turns]
-                                       [--restart-best]
+                                       [--no-restart-best]
 Output: results/<date>/<run>/  (the layout of pipelines.simulated_eman2)
 """
 import contextlib
@@ -145,7 +145,7 @@ def _options():
                            "k-rule", "k-stop", "dynamic-k-every", "relion-work"),
                    renamed={"start": ("start", {"identity": "direct"}),
                             "k0": ("starting-k", {"ab": "between-halves"}), "k-update": ("dynamic-k-every", None)},
-                   flags=("init", "gpu-turns", "restart-best"),
+                   flags=("init", "gpu-turns", "restart-best", "no-restart-best"),
                    removed={k: gone for k in ("soft", "prior", "shift-shells", "freeze-shifts-after-pass", "k-saturate", "fscw",
                                               "fscw-relion")},
                    prog="sfsc-simulated")
@@ -205,7 +205,8 @@ def main():
         raise UserError("with --code=gpu the halves of a simulated set take turns on the GPU: give --gpu-turns (or --code=auto)")
     forced_turns = True if (code != "auto" or "--gpu-turns" in sys.argv[1:]) else None
     method = method + "_crab"                    # Dynamic K between halves, from the starting K between halves
-    restart_best = "--restart-best" in sys.argv[1:]   # each pass continues from its best state
+    from sfsc_refine.pipelines.real_data import restarts_of
+    restart_best = restarts_of(sys.argv[1:], kr_args["every"])   # each pass continues from its best state (the default)
     if restart_best:
         method = method + "_rb"
     method = method + "_gpu"

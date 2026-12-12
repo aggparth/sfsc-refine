@@ -23,7 +23,7 @@ machine, and how the student wants you to work. Details are in README.md and doc
 ## 2. Where things stand (12 Dec 2026)
 
 - Package: installable (`pip install -e .`), 21 command-line programs (README "Usage").
-- Tests: the 297 CPU tests (pytest count, 12 Dec) pass on the development machine; the 15 GPU tests passed on an NVIDIA
+- Tests: the 300 CPU tests (pytest count, 12 Dec) pass on the development machine; the 15 GPU tests passed on an NVIDIA
   RTX 4070 SUPER under WSL2 at the global search commit of 11 Dec (the 12 Dec change below touches no GPU code; to be run
   again), among them reference trajectories (within 1e-12 of the stored
   ones on that GPU model) and the memory model against measured peaks. Run the CPU tests in their default mode (relative 1e-12);
@@ -87,6 +87,13 @@ machine, and how the student wants you to work. Details are in README.md and doc
   research code's search (global_dk) until 12 Dec, which `--start=stored:global_dk` (simulated: `--start=global_dk`) still
   reads. A tag searched before with another hand-over point stops the program (give another --tag, or start from its
   hand-over arm with --start=stored:<tag>_after<step>).
+- Restarts (12 Dec): on by default in the real-data and simulated pipelines (each pass continues from its best state when its
+  last checks fell below it); `--no-restart-best` gives the run of before; `--restart-best` still works with a note. The student's
+  decision after nine reruns of the hand-over runs (unaligned 500 on the RTX 4070 SUPER, corrected 250 per half on the RTX 3090)
+  all passed the rule written before them (none coarser than without restarts by more than 0.3 RELION shell; six finer by
+  0.05-2.16 shells). An unfinished half keeps the setting it started with (`optimise.passes.restart_setting`; a half begun before
+  12 Dec ran without restarts unless its command had --restart-best). Simulated folders end in _rb with restarts, as before. The
+  RELION External job has no restarts (unchanged).
 - Open: a half stopped by a signal (kill, timeout) leaves its heartbeat at "running", so its partner waits out
   partner_timeout_min instead of stopping at once.
 - Chlamydomonas: the RELION 5 pipeline (docs/data.md, "Chlamydomonas") was run on the old machines to bin-2
