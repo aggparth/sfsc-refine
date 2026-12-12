@@ -10,11 +10,13 @@ Per protein c and half h (A = even, B = odd index within the protein):
           passed for the protein and which scored all iterations: its pair pick, else this half's own pick; the poses of that
           iteration converted as there (EMAN2: R as its final_R.npy, shifts with the axes reversed, signs +, as is; RELION: as
           relion.baseline imports run_data.star); the mean shift removed (a common shift only moves the map).
-          --start=global-search|global: the poses of pipelines.global_search in the source run (<RUN>/c<c>/<half>/global_dk, its
-          Dynamic K mode, or global, on 8 shells). --start=stored:<arm>: the final poses of any arm stored in the source run
-          (<RUN>/c<c>/<half>/<arm>, e.g. the global search's hand-over arms gs2_fixed_after15), method name sfsc_<arm>.
-          --start=direct: R0 = I, tau0 = 0, no source run. Old spellings still work, with a note: --start=identity (now direct),
-          --start=global_dk (global-search)
+          --start=global-search: the final poses of pipelines.global_search with Dynamic K in the source run (<RUN>/c<c>/<half>/
+          gs2_dk, its default tag: the search stopped at its hand-over point, 7.5 deg by default; --handover=15|3.75 there stops
+          after the 15 deg rounds or runs the whole search), method name sfsc_gs2_dk (= --start=stored:gs2_dk). Until 12 Dec 2026
+          global-search read the research code's search, folder global_dk; --start=global_dk and --start=global still read those
+          folders. --start=stored:<arm>: the final poses of any arm stored in the source run (<RUN>/c<c>/<half>/<arm>, e.g. the
+          global search's hand-over arms gs2_dk_after15), method name sfsc_<arm>. --start=direct: R0 = I, tau0 = 0, no source
+          run. Old spelling still works, with a note: --start=identity (now direct)
   K       Dynamic K between the halves (k_selection.kratchet): the starting K once from both halves' start poses by RELION's
           FSC of half A against half B (kratchet.gold_k0, cached per protein; --starting-k=between-halves, the only choice), then
           measured again every --dynamic-k-every accepted steps (5) and wherever the optimiser stops; K only rises (old spellings
@@ -34,7 +36,8 @@ Per protein c and half h (A = even, B = odd index within the protein):
           the invocation that ran the half; provenance_resume<k>.json for each later invocation that resumed it from its
           checkpoint); align.json rebuilt (simulated_eman2.collect)
   methods METHOD maps --start to the folder name (eman2 -> sfsc_e2rule, relion -> sfsc_relstart, direct -> sfsc_fast,
-          global -> sfsc_global, global-search -> sfsc_globaldk), then _crab (Dynamic K between halves), _rb (--restart-best,
+          global -> sfsc_global, global_dk -> sfsc_globaldk; global-search and stored:<arm> -> sfsc_<arm>, e.g. sfsc_gs2_dk),
+          then _crab (Dynamic K between halves), _rb (--restart-best,
           under test) and _gpu. Until 10 Dec 2026 the folders began with trans_ instead of sfsc_: a protein of the run that
           already has the trans_ folder keeps using it (a finished half is skipped, an unfinished one resumes).
 Nothing here uses the true poses.
@@ -65,7 +68,8 @@ CAP = 3000
 METHOD = {"eman2": "sfsc_e2rule", "relion": "sfsc_relstart",          # keyed by the internal start names, which are recorded
           "identity": "sfsc_fast",                                     # (start_from) and name the starting-K cache (k0ab_<start>)
           "global": "sfsc_global", "global_dk": "sfsc_globaldk"}   # global: from pipelines.global_search
-START = {"direct": "identity", "global-search": "global_dk"}   # --start value -> internal start name (the others are the same)
+START = {"direct": "identity", "global-search": "stored:gs2_dk"}   # --start value -> internal start name (the others are the same);
+# global-search read global_dk until 12 Dec 2026
 
 
 def arm_folder(out, c, method):
@@ -139,7 +143,7 @@ def _options():
     gone = "not in this package (removed: soft poses, FSC-weighted shells, the pose prior, the shift switches, the count stop)"
     return Options(values=("dataset", "resume", "start", "source", "clusters", "halves", "cap", "n", "code", "starting-k",
                            "k-rule", "k-stop", "dynamic-k-every", "relion-work"),
-                   renamed={"start": ("start", {"identity": "direct", "global_dk": "global-search"}),
+                   renamed={"start": ("start", {"identity": "direct"}),
                             "k0": ("starting-k", {"ab": "between-halves"}), "k-update": ("dynamic-k-every", None)},
                    flags=("init", "gpu-turns", "restart-best"),
                    removed={k: gone for k in ("soft", "prior", "shift-shells", "freeze-shifts-after-pass", "k-saturate", "fscw",
@@ -179,7 +183,7 @@ def main():
     if not (start == "identity" or source):
         raise UserError("--source=RUN is needed for --start=eman2|relion|global-search|global")
     if start not in METHOD and not (start.startswith("stored:") and len(start) > 7):
-        raise UserError(f"--start={args['start']}: one of eman2, relion, direct, global-search, global, stored:<arm>")
+        raise UserError(f"--start={args['start']}: one of eman2, relion, direct, global-search, global, global_dk, stored:<arm>")
     method = METHOD[start] if start in METHOD else "sfsc_" + start.split(":", 1)[1]
     clusters = [int(x) for x in args.get("clusters", "0,1,2,3,4").split(",")]
     want = args.get("halves", "A,B").split(",")

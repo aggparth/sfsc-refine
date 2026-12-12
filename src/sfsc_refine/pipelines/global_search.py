@@ -25,15 +25,23 @@ Per round, with poses (R_i, tau_i) (the aligned particle is u_i shifted by R_i t
      global rounds: one rotation grid for all particles (directions on a Fibonacci sphere x in-plane angles; step `step` deg);
      local rounds:  per particle, R_i exp(v) for rotation vectors v on a cubic grid of spacing `step` within `radius` deg.
 Schedule (default): global 15 deg x 6 rounds (a synthetic test from identity settles after 4-5), local 7.5 deg within 22.5 deg,
-local 3.75 deg within 11.25 deg. Within a round the sub-groups are updated in sequence: e against the average of o, then o against
+local 3.75 deg within 11.25 deg. The search stops at its hand-over point, --handover=STEP: the end of the rounds of grid step STEP
+(deg); the final poses are the poses there, and the SFSC alignment starts from them (pipelines.real_data / pipelines.simulated
+--start=global-search):
+  --handover=7.5 (default)  the 6 global rounds and the 7.5 deg round (7 rounds)
+  --handover=15             the 6 global rounds only
+  --handover=3.75 (or full) the whole schedule (8 rounds)
+(the default since 12 Dec 2026; until then the search always ran the whole schedule).
+Within a round the sub-groups are updated in sequence: e against the average of o, then o against
 the average of the new e (searching both against the other's old average leaves two interleaved frames that swap every round).
 
 Both modes search both halves together, round by round (search_dk; each round is search_half on one half):
-  --mode=fixed (default)  K = the gold check between the halves at the identity poses (kratchet.gold_k0, RELION), kept for every
-                          round; --fixed-k=N sets K by hand, with no check
-  --mode=dk               Dynamic K: after every round K <- max(K, the gold check between halves), never lower, K >= KMIN; the K
+  --mode=dk (default)     Dynamic K: after every round K <- max(K, the gold check between halves), never lower, K >= KMIN; the K
                           a round uses is capped by what its grid step resolves, K_round = min(K, max(KMIN, int(CAP_FACTOR /
                           step_rad))), with CAP_FACTOR None (no cap) by default
+  --mode=fixed            K = the gold check between the halves at the identity poses (kratchet.gold_k0, RELION), kept for every
+                          round; --fixed-k=N sets K by hand, with no check (--fixed-k alone means --mode=fixed)
+(Dynamic K is the default since 12 Dec 2026, the K rule of the SFSC alignment; until then --mode=fixed was.)
 Weights: C_r = 1 for r <= KMIN, clip(2F/(1+F), 0, 1) up to K, from the FSC between the half's two sub-groups; --subgroup-cut also
 sets C_r = 0 from the first shell above KMIN where that FSC falls below 0.143 (the earlier rule). The synthetic tests use a
 sub-group FSC check instead of RELION.
@@ -41,16 +49,17 @@ sub-group FSC check instead of RELION.
 Output <run>/<set>/<half>/<tag>/ (simulated sets: <run>/c<c>/<half>/<tag>/; tag default gs2_fixed | gs2_dk): final_R.npy,
 final_tau.npy (package convention, relative to the particles as stored), particle_index.npy, start_R.npy (identity: the search
 starts from identity for every set), rounds/round_NN_R.npy and _tau.npy (the poses after every round), record.json (schedule, K
-rule, per-round scores, weights, FSC of the sub-groups, share of particles moved by more than 1 deg, minutes). Hand-over arms
-<tag>_after15, <tag>_after7p5, <tag>_after3p75 (default schedule): the poses after the last round of each grid step, as stored
-arms from which the SFSC alignment can start (pipelines.real_data --start=stored:<arm>, pipelines.simulated --start=stored:<arm>).
+rule, hand-over point, per-round scores, weights, FSC of the sub-groups, share of particles moved by more than 1 deg, minutes).
+Hand-over arms <tag>_after15, <tag>_after7p5, <tag>_after3p75 for the grid steps that ran: the poses after the last round of each
+step, as stored arms from which the SFSC alignment can also start (pipelines.real_data --start=stored:<arm>, pipelines.simulated
+--start=stored:<arm>; e.g. after a --handover=3.75 search, --start=stored:gs2_dk_after15 without searching again).
 K-check files in <unit>/<tag>_kwork/.
 
     python -m sfsc_refine.pipelines.global_search --selftest [--n=32 --D=33 --noise=1.0]   (synthetic check, writes nothing)
     python -m sfsc_refine.pipelines.global_search --selftest-dk [--n=64 --D=33 --noise=1.0]   (the same for the Dynamic K mode)
     python -m sfsc_refine.pipelines.global_search --selftest-rounds [--n=64 --D=33 --noise=1.0]  (the round-by-round path; both modes)
-    python -m sfsc_refine.pipelines.global_search --resume=RUN --set=SET [--data=DIR] [--mode=fixed|dk] [--fixed-k=N]
-                              [--subgroup-cut] [--margin=3 --max-shift=6 --tag=T --schedule=default|short]
+    python -m sfsc_refine.pipelines.global_search --resume=RUN --set=SET [--data=DIR] [--handover=7.5|15|3.75] [--mode=dk|fixed]
+                              [--fixed-k=N] [--subgroup-cut] [--margin=3 --max-shift=6 --tag=T --schedule=default|short]
     python -m sfsc_refine.pipelines.global_search --resume=RUN --dataset=cone40_loc10 --clusters=0 --relion-work=RUN [...]   (simulated)
     [--n=N: the first N particles of each half; --scratch=DIR: outputs under DIR, not in RUN (timing smoke tests)]
 """
@@ -351,6 +360,7 @@ def selftest(n=32, D=33, noise=1.0, seed=20261117):
 # is capped by what its grid step resolves, K_round = min(K, max(KMIN, int(CAP_FACTOR / step_rad))) (None = no cap).
 CAP_FACTOR = None                              # none: in the synthetic test, median angle from a common rotation (halves A / B, deg): no cap 2.47 / 2.84, factor 2.5 3.73 / 2.82, factor 2.0 2.53 / 3.26; fixed K 8 3.69 / 2.74
 SCHEDULES = {"default": SCHEDULE, "short": (("global", 15.0, None),)}   # short: one global round, for command tests
+HANDOVER = "7.5"     # the default hand-over point of the default schedule (12 Dec 2026; the whole schedule until then)
 
 
 def k_round(K, step, cap):
@@ -412,6 +422,39 @@ def handover_points(schedule):
         if nxt != step:
             out.append(("after" + (f"{step:g}".replace(".", "p")), rnd))
     return out
+
+
+def cut_schedule(schedule, handover):
+    """The schedule up to its hand-over point `handover`, the grid step in deg as text ('15', '7.5', '3.75' for the default
+    schedule; 'full' or None: the whole schedule): the rounds up to the last round of that step. Another value stops the program."""
+    if handover in (None, "full"):
+        return tuple(schedule)
+    points = handover_points(schedule)
+    names = [f"{schedule[rnd - 1][1]:g}" for _, rnd in points]
+    try:
+        want = f"{float(handover):g}"
+    except ValueError:
+        want = None
+    if want not in names:
+        raise UserError(f"--handover={handover}: one of {', '.join(names)} (the grid steps of this schedule, deg) or full")
+    return tuple(schedule[:points[names.index(want)][1]])
+
+
+def settings(args):
+    """(mode, fixed K or None, tag, schedule name, schedule up to the hand-over point, hand-over name) from the options. Defaults:
+    --mode=dk (--fixed-k=N alone: --mode=fixed), --handover=7.5 on the default schedule (other schedules: the whole schedule)."""
+    fixed_k = int(args["fixed-k"]) if "fixed-k" in args else None
+    mode = args.get("mode", "fixed" if fixed_k is not None else "dk")
+    if mode not in ("fixed", "dk"):
+        raise UserError(f"--mode={mode}: dk or fixed")
+    if mode == "dk" and fixed_k is not None:
+        raise UserError("--fixed-k goes with --mode=fixed")
+    tag = args.get("tag", "gs2_dk" if mode == "dk" else "gs2_fixed")
+    sname = args.get("schedule", "default")
+    if sname not in SCHEDULES:
+        raise UserError(f"--schedule={sname}: one of {', '.join(SCHEDULES)}")
+    schedule = cut_schedule(SCHEDULES[sname], args.get("handover", HANDOVER if sname == "default" else None))
+    return mode, fixed_k, tag, sname, schedule, handover_points(schedule)[-1][0]
 
 
 def selftest_rounds(n=64, D=33, noise=1.0, seed=20261211, schedule=SCHEDULE):
@@ -537,7 +580,7 @@ from sfsc_refine.utils.cli import Options                       # noqa: E402
 
 # every option main reads (tests/cpu/test_cli.py checks this); anything else stops the program
 OPTIONS = Options(values=("n", "D", "noise", "scratch", "resume", "tag", "dataset", "clusters", "set", "data", "mode",
-                          "fixed-k", "margin", "max-shift", "schedule", "relion-work"),
+                          "fixed-k", "margin", "max-shift", "schedule", "relion-work", "handover"),
                   flags=("selftest", "selftest-dk", "selftest-rounds", "subgroup-cut"),
                   removed={"halves": "both halves are searched together, round by round",
                            "K": "K is chosen between the halves (--mode=fixed or dk), or set by hand with --fixed-k=N"},
@@ -579,25 +622,15 @@ def main():
 
 
 def main_search(args, units, name, out, logs, fca, ra, oc, runs, B, contextlib, n_max):
-    """Both halves round by round (search_dk) in either mode. --mode=fixed (default): K from the gold check between the halves at the
-    identity poses, kept for every round; --fixed-k=N: K set by hand, no check; --mode=dk: Dynamic K between halves (the check after
-    every round). The check (kratchet.gold_k0, RELION): real sets with this run's relion_work and the set's stored-pose frame
+    """Both halves round by round (search_dk) in either mode, up to the hand-over point (--handover, 7.5 deg by default). --mode=dk
+    (default): Dynamic K between halves (the check after every round); --mode=fixed: K from the gold check between the halves at the
+    identity poses, kept for every round; --fixed-k=N: K set by hand, no check. The check (kratchet.gold_k0, RELION): real sets with this run's relion_work and the set's stored-pose frame
     (pipelines.real_data.load's start poses), as the K0 of pipelines.real_data; simulated sets with --relion-work=RUN
     (<RUN>/c<c>/relion_average), as the K0 of pipelines.simulated. --subgroup-cut: the within-half cut of the weights (off by
     default). Output <unit>/<half>/<tag>/ (default gs2_fixed | gs2_dk; rounds/ inside), the hand-over arms <unit>/<half>/<tag>_after<step>/,
     K-check files in <unit>/<tag>_kwork/."""
-    mode = args.get("mode", "fixed")
-    if mode not in ("fixed", "dk"):
-        raise UserError(f"--mode={mode}: fixed or dk")
-    fixed_k = int(args["fixed-k"]) if "fixed-k" in args else None
-    if mode == "dk" and fixed_k is not None:
-        raise UserError("--fixed-k goes with --mode=fixed")
+    mode, fixed_k, tag, sname, schedule, hname = settings(args)
     cut = "--subgroup-cut" in sys.argv
-    tag = args.get("tag", "gs2_dk" if mode == "dk" else "gs2_fixed")
-    sname = args.get("schedule", "default")
-    if sname not in SCHEDULES:
-        raise UserError(f"--schedule={sname}: one of {', '.join(SCHEDULES)}")
-    schedule = SCHEDULES[sname]
     sim = "dataset" in args
     need_check = fixed_k is None
     if sim and need_check and "relion-work" not in args:
@@ -608,6 +641,11 @@ def main_search(args, units, name, out, logs, fca, ra, oc, runs, B, contextlib, 
         with contextlib.redirect_stdout(tee), contextlib.redirect_stderr(tee):
             for unit, loader in units:
                 if all((naming.arm_dir(out, unit, h, tag) / "final_R.npy").exists() for h in "AB"):
+                    done = len(json.load(open(naming.arm_dir(out, unit, "A", tag) / "record.json"))["rounds"])
+                    if done != len(schedule):
+                        raise UserError(f"{unit}/{tag}: searched before with {done} rounds, this hand-over point needs "
+                                        f"{len(schedule)}; give another --tag (or start from its hand-over arm, "
+                                        f"--start=stored:{tag}_{hname})")
                     print(f"[{name}/{unit}/{tag}] done before; skipped", flush=True)
                     continue
                 if sim:
@@ -642,7 +680,8 @@ def main_search(args, units, name, out, logs, fca, ra, oc, runs, B, contextlib, 
                     np.save(d / "particle_index.npy", idx)
                     np.save(d / "start_R.npy", np.tile(np.eye(3), (len(idx), 1, 1)))
                     oc.dump(d / "record.json", dict(cluster=unit, half=h, method=tag, dataset=name, n=len(idx), wall_minutes=(time.time() - t0) / 60,
-                                                    code=code, schedule_name=sname, handover_arms=[f"{tag}_{s}" for s, _ in points], **info))
+                                                    code=code, schedule_name=sname, handover=hname, rounds_run=len(schedule),
+                                                    handover_arms=[f"{tag}_{s}" for s, _ in points], **info))
                     for s, rnd in points:          # the hand-over arms: the poses after round rnd, as a stored arm of this run
                         e = naming.arm_dir(out, unit, h, f"{tag}_{s}")
                         np.save(e / "final_R.npy", kept[rnd - 1][h][0])
@@ -653,7 +692,7 @@ def main_search(args, units, name, out, logs, fca, ra, oc, runs, B, contextlib, 
                                                         handover_of=tag, after_round=rnd, round=info["rounds"][rnd - 1], mode=info["mode"],
                                                         k_rule=info["k_rule"], subgroup_cut=cut, K0=info["K0"], schedule_name=sname,
                                                         code=f"poses after round {rnd} of {tag} ({code})"))
-                print(f"[{name}/{unit}/{tag}] both halves done in {(time.time() - t0) / 60:.1f} min; hand-over arms "
+                print(f"[{name}/{unit}/{tag}] both halves done in {(time.time() - t0) / 60:.1f} min (stopped {hname}); hand-over arms "
                       + ", ".join(f"{tag}_{s} (round {r})" for s, r in points), flush=True)
 
 if __name__ == "__main__":

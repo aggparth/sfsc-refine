@@ -25,23 +25,26 @@ def test_old_spellings_are_read_as_the_new_ones(capsys):
 
 def test_real_data_options():
     old = ["--start-from=stored:global_dk", "--k-update=5", "--k0=ab", "--tag=x"]
-    new = ["--start=global-search", "--dynamic-k-every=5", "--starting-k=between-halves", "--tag=x"]
-    assert rd.OPTIONS.parse(old) == rd.OPTIONS.parse(new) == {"start": "global-search", "dynamic-k-every": "5",
+    new = ["--start=stored:global_dk", "--dynamic-k-every=5", "--starting-k=between-halves", "--tag=x"]
+    assert rd.OPTIONS.parse(old) == rd.OPTIONS.parse(new) == {"start": "stored:global_dk", "dynamic-k-every": "5",
                                                              "starting-k": "between-halves", "tag": "x"}
+    # 12 Dec 2026: global-search is the package's own search (gs2_dk); the research code's search keeps its arm name
+    assert rd.OPTIONS.parse(["--start=global-search"])["start"] == "global-search"
     assert rd.OPTIONS.parse(["--start-from=eman2_rc:12"])["start"] == "eman2:12"
     assert rd.OPTIONS.parse(["--start-from=relion:final"])["start"] == "relion:final"
     # the internal spec, recorded as start_from and naming the starting-K cache, is the one used before the rename
-    assert [rd.start_spec(v) for v in (None, "direct", "global-search", "eman2:12", "relion:5", "stored:global")] == \
-        [None, None, "stored:global_dk", "eman2_rc:12", "relion:5", "stored:global"]
+    assert [rd.start_spec(v) for v in (None, "direct", "global-search", "eman2:12", "relion:5", "stored:global", "stored:global_dk")] == \
+        [None, None, "stored:gs2_dk", "eman2_rc:12", "relion:5", "stored:global", "stored:global_dk"]
     with pytest.raises(Exception, match="--start=globalsearch"):
         rd.start_spec("globalsearch")
 
 
 def test_simulated_options():
     old = ["--start=global_dk", "--k0=ab", "--k-update=5"]
-    assert sim.OPTIONS.parse(old) == {"start": "global-search", "starting-k": "between-halves", "dynamic-k-every": "5"}
+    assert sim.OPTIONS.parse(old) == {"start": "global_dk", "starting-k": "between-halves", "dynamic-k-every": "5"}
     assert sim.OPTIONS.parse(["--start=identity"])["start"] == "direct"
-    assert {sim.START.get(v, v) for v in ("direct", "global-search", "eman2", "relion", "global")} == set(sim.METHOD)
+    assert {sim.START.get(v, v) for v in ("direct", "global_dk", "eman2", "relion", "global")} == set(sim.METHOD)
+    assert sim.START["global-search"] == "stored:gs2_dk"          # the package's search (12 Dec 2026; global_dk before)
 
 
 def test_arm_folders_keep_the_old_name_where_it_exists(tmp_path):

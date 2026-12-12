@@ -41,6 +41,31 @@ def test_handover_points():
     assert gs.handover_points(gs.SCHEDULES["short"]) == [("after15", 1)]
 
 
+def test_handover_point_cuts_the_schedule():
+    S = gs.SCHEDULE
+    assert gs.cut_schedule(S, "7.5") == gs.cut_schedule(S, "7.50") == S[:7]
+    assert gs.cut_schedule(S, "15") == S[:6]
+    assert gs.cut_schedule(S, "3.75") == gs.cut_schedule(S, "full") == gs.cut_schedule(S, None) == S
+    assert gs.handover_points(gs.cut_schedule(S, "7.5")) == [("after15", 6), ("after7p5", 7)]
+    for bad in ("3.5", "x"):
+        with pytest.raises(Exception, match="one of 15, 7.5, 3.75"):
+            gs.cut_schedule(S, bad)
+
+
+def test_defaults_dk_and_handover_7p5():
+    # 12 Dec 2026: Dynamic K and the 7.5 deg hand-over by default; 15 deg and the whole search as options
+    assert gs.settings({}) == ("dk", None, "gs2_dk", "default", gs.SCHEDULE[:7], "after7p5")
+    assert gs.settings({"handover": "15"})[4:] == (gs.SCHEDULE[:6], "after15")
+    assert gs.settings({"handover": "3.75", "mode": "fixed"}) == ("fixed", None, "gs2_fixed", "default", gs.SCHEDULE, "after3p75")
+    assert gs.settings({"fixed-k": "8"})[:3] == ("fixed", 8, "gs2_fixed")       # --fixed-k alone: the fixed mode
+    assert gs.settings({"schedule": "short"})[4:] == (gs.SCHEDULES["short"], "after15")
+    with pytest.raises(Exception, match="--fixed-k goes with --mode=fixed"):
+        gs.settings({"mode": "dk", "fixed-k": "8"})
+    with pytest.raises(Exception, match="--handover=7.5: one of 15"):
+        gs.settings({"schedule": "short", "handover": "7.5"})
+    assert gs.OPTIONS.parse(["--resume=R", "--set=S", "--handover=15"]) == {"resume": "R", "set": "S", "handover": "15"}
+
+
 def test_removed_and_new_options():
     assert gs.OPTIONS.parse(["--resume=R", "--set=S", "--fixed-k=8", "--subgroup-cut", "--mode=fixed"]) == \
         {"resume": "R", "set": "S", "fixed-k": "8", "mode": "fixed"}

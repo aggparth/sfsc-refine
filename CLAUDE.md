@@ -20,11 +20,12 @@ machine, and how the student wants you to work. Details are in README.md and doc
 - **RELION 5 integration** (docs/relion_external_job.md): `sfsc-relion-external` runs ours as a RELION 5 External job
   on 3D pseudo-subtomograms.
 
-## 2. Where things stand (11 Dec 2026)
+## 2. Where things stand (12 Dec 2026)
 
 - Package: installable (`pip install -e .`), 21 command-line programs (README "Usage").
-- Tests (11 Dec, end of phase 3): the 290 CPU tests (pytest count) pass on the development machine and under WSL2; the 15
-  GPU tests pass on an NVIDIA RTX 4070 SUPER under WSL2, among them reference trajectories (within 1e-12 of the stored
+- Tests: the 297 CPU tests (pytest count, 12 Dec) pass on the development machine; the 15 GPU tests passed on an NVIDIA
+  RTX 4070 SUPER under WSL2 at the global search commit of 11 Dec (the 12 Dec change below touches no GPU code; to be run
+  again), among them reference trajectories (within 1e-12 of the stored
   ones on that GPU model) and the memory model against measured peaks. Run the CPU tests in their default mode (relative 1e-12);
   `SFSC_GOLDEN_EXACT=1` (bit for bit) holds only on the machine where the stored values were made.
 - Package against the research code (10 Dec): the package's runs of two research commands (unaligned ribosome; simulated
@@ -77,6 +78,15 @@ machine, and how the student wants you to work. Details are in README.md and doc
   within 1e-5 degree). With `--code=gpu` and no `--gpu-turns` the two ribosome halves at once did not fit the 12 GB GPU
   (no accepted step in 12 min); with `--gpu-turns` they ran, and the planner (`--code=auto`) chooses turns there. Phase 3
   is complete.
+- Global search (11-12 Dec, `sfsc-global-search`): both halves searched together, round by round, in either K mode; the
+  poses of every round kept; hand-over arms <tag>_after15 / _after7p5 / _after3p75 for the grid steps that ran. Since
+  12 Dec (the student's choice) the search stops at its hand-over point, `--handover=7.5` by default (the six 15 degree
+  rounds and the 7.5 degree round); `--handover=15` stops after the 15 degree rounds, `--handover=3.75` (or `full`) runs the
+  whole search as before. Dynamic K is now its default mode (`--mode=fixed` keeps K; `--fixed-k=N` alone means fixed).
+  `--start=global-search` (real-data and simulated pipelines) reads this search's arm (gs2_dk, the default tag); it read the
+  research code's search (global_dk) until 12 Dec, which `--start=stored:global_dk` (simulated: `--start=global_dk`) still
+  reads. A tag searched before with another hand-over point stops the program (give another --tag, or start from its
+  hand-over arm with --start=stored:<tag>_after<step>).
 - Open: a half stopped by a signal (kill, timeout) leaves its heartbeat at "running", so its partner waits out
   partner_timeout_min instead of stopping at once.
 - Chlamydomonas: the RELION 5 pipeline (docs/data.md, "Chlamydomonas") was run on the old machines to bin-2

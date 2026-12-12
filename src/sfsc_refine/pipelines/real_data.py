@@ -36,14 +36,17 @@ rotate(p_i, R_i) = rotate(a_i, Q_i^T R_i) in the pull convention). <folder> is "
 a run that already has a trans_<tag> folder for the set keeps using it).
 
 Starts (--start; direct, the set's own start poses, is the default; for the others start_tau.npy is saved):
-  global-search   the final poses of the global search with Dynamic K stored in the start run (stored:global_dk below)
+  global-search   the final poses of the package's global search with Dynamic K stored in the start run (stored:gs2_dk below:
+                  pipelines.global_search with its default tag, stopped at its hand-over point, 7.5 deg by default; its
+                  --handover=15|3.75 stops after the 15 deg rounds or runs the whole search). Until 12 Dec 2026 global-search read
+                  the research code's search, stored:global_dk, which still reads that arm
   eman2:N         the poses of iteration N of EMAN2 re-centred, same half (<start run>/<set>/<half>/eman2_rc_work/poses_NN.npy,
                   xf_NN.json), converted as pipelines.real_baselines.save_half converts EMAN2's final poses: R0_i = Q_i R_frame,i,
                   tau0 = EMAN2's shift (axes reversed, signs +) minus its mean (the scoring removes the mean too)
   relion:N|final  the poses of RELION iteration N (relion_work/run/run_itNNN_data.star; final: run_data.star) of the start run,
                   converted by relion_poses; RELION's halves (rlnRandomSubset) are the halves used here
   stored:<method> the final poses of another method stored in the start run (<set>/<half>/<method>/final_R.npy, final_tau.npy;
-                  e.g. stored:global, the global search on 8 shells)
+                  e.g. stored:gs2_dk_after15, the global search's hand-over arm after the 15 deg rounds)
 The starting K is measured with the start shifts applied. Mean start shifts are removed (a common shift only moves the map).
 
     python -m sfsc_refine.pipelines.real_data --init [--scratch=DIR]                       (prints RUN=<the run folder>)
@@ -127,7 +130,7 @@ START_HELP = "direct, global-search, eman2:N, relion:N, relion:final or stored:M
 
 def old_start(v):
     """--start-from=v (the option's name until 10 Dec 2026) as a --start value."""
-    return {"stored:global_dk": "global-search"}.get(v, "eman2:" + v.split(":", 1)[1] if v.startswith("eman2_rc:") else v)
+    return "eman2:" + v.split(":", 1)[1] if v.startswith("eman2_rc:") else v      # stored:global_dk stays that arm (12 Dec 2026)
 
 
 def start_spec(v):
@@ -135,8 +138,8 @@ def start_spec(v):
     starting-K cache (k0ab_<spec>.json), as it did before the option was renamed."""
     if v in (None, "direct"):
         return None
-    if v == "global-search":
-        return "stored:global_dk"
+    if v == "global-search":                    # the package's search (default tag); stored:global_dk until 12 Dec 2026
+        return "stored:gs2_dk"
     if v.startswith("eman2:"):
         return "eman2_rc:" + v.split(":", 1)[1]
     if v.startswith(("relion:", "stored:")):
